@@ -23,7 +23,12 @@ export default function AdminMonthly() {
   const [pickCols, setPickCols] = useState(false);
 
   useEffect(() => {
-    api.receipts().then(setRows).catch((e) => setError(e.message));
+    api.receipts().then((r) => {
+      setRows(r);
+      // 이번 달 영수증이 없으면 영수증이 있는 가장 최근 달을 연다
+      const months = r.filter((x) => !x.isOverseas && x.transactionDate).map((x) => x.transactionDate!.slice(0, 7));
+      if (months.length && !months.includes(thisMonth())) setMonth(months.sort().at(-1)!);
+    }).catch((e) => setError(e.message));
     api.accounts().then(setAccounts).catch(() => {});
   }, []);
 
