@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
-import { markStart, startFlow } from '../../lib/flow';
+import { startFlow } from '../../lib/flow';
 import { dot, won } from '../../lib/money';
 import { getUser, signOut } from '../../lib/session';
 import type { Receipt } from '../../lib/types';
@@ -60,8 +60,8 @@ export default function MobileHome() {
       </section>
 
       <div className="m-bottom">
-        <button className="btn btn-secondary full" onClick={() => { markStart(); albumRef.current?.click(); }}><Icon name="image" />앨범에서 선택</button>
-        <button className="btn btn-primary full" onClick={() => { markStart(); camRef.current?.click(); }}><Icon name="camera" />영수증 촬영</button>
+        <button className="btn btn-secondary full" onClick={() => albumRef.current?.click()}><Icon name="image" />앨범에서 선택</button>
+        <button className="btn btn-primary full" onClick={() => camRef.current?.click()}><Icon name="camera" />영수증 촬영</button>
         <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.target.files?.[0])} />
         <input ref={albumRef} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
       </div>

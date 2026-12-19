@@ -101,6 +101,8 @@ table.checks td:last-child { width: 1%; white-space: nowrap; }
 .m-list-title { font-weight: 600; color: var(--text-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; }
 .m-bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; background: rgba(237, 241, 246, 0.94); backdrop-filter: blur(12px); max-width: 480px; margin: 0 auto; }
 .m-bottom p { margin: 0; }
+.m.with-confirm { padding-bottom: 240px; }
+.m-bottom .confirm { margin: 0; padding: 10px 14px; font-size: 15px; }
 .full { width: 100%; }
 .m-head { display: flex; gap: 16px; align-items: center; margin-bottom: 16px; }
 .m-head .thumb { cursor: zoom-in; }
@@ -125,10 +127,12 @@ table.checks td:last-child { width: 1%; white-space: nowrap; }
 .items li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 6px 0; border-bottom: 1px solid var(--blue-200); }
 .items li .num { grid-row: span 2; align-self: center; }
 .zoomed { max-width: 94vw; max-height: 92vh; border-radius: var(--r-control); }
-.sheet-backdrop { place-items: end center; }
-.sheet { width: min(480px, 100vw); max-height: 86vh; overflow: auto; background: var(--surface-soft); border-radius: 18px 18px 0 0; padding: 24px 20px 32px; display: flex; flex-direction: column; gap: 12px; }
+/* 동반인원: 키보드가 아래를 덮으므로 화면 위에 붙이고, 검색칸 바로 아래에 결과를 둔다 */
+.sheet-backdrop { place-items: start center; }
+.sheet { width: min(480px, 100vw); max-height: 100dvh; overflow: auto; background: var(--surface-soft); border-radius: 0 0 18px 18px; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 10px; }
+.sheet .search { position: sticky; top: -16px; z-index: 1; background: var(--surface-soft); padding: 4px 0; }
 .sheet .search .input { min-width: 0; }
-.pick-list { list-style: none; padding: 0; margin: 0; max-height: 40vh; overflow: auto; }
+.att-list { list-style: none; padding: 0; margin: 0; max-height: 45dvh; overflow: auto; }
 .pick { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--blue-200); cursor: pointer; font-size: 16px; margin: 0; }
 .pick-name { font-weight: 600; color: var(--text-title); }
 .ext-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }

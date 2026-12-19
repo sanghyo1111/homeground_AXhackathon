@@ -157,7 +157,7 @@ export default function AdminDetail() {
                 <dt>프로젝트</dt><dd>{r.projectCode} {projects.find((p) => p.code === r.projectCode)?.name}</dd>
                 <dt>동반인원</dt><dd>총 {r.attendees.length}명 · {r.attendees.map((x) => (x.type === 'external' ? `${x.name}(${x.org})` : x.name)).join(', ')}</dd>
                 <dt>1인당 금액</dt><dd className="num">{r.totalAmount != null ? won(Math.round(r.totalAmount / Math.max(1, r.attendees.length)), !r.isOverseas) : '—'}{r.isOverseas ? ` ${r.currency}` : ''}</dd>
-                <dt>제출</dt><dd className="num">{r.createdAt.slice(0, 16).replace('T', ' ').replaceAll('-', '.')}{r.elapsedMs ? ` · 등록 ${Math.round(r.elapsedMs / 1000)}초` : ''}</dd>
+                <dt>제출</dt><dd className="num">{r.createdAt.slice(0, 16).replace('T', ' ').replaceAll('-', '.')}</dd>
                 {isConfirmed(r, a) && <><dt>검증</dt><dd>{r.review.reviewer} · {kst(r.review.reviewedAt)}</dd></>}
               </dl>
               <label htmlFor="memo" className="mt">검토 메모</label>

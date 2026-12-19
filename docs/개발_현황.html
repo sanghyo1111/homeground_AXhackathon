@@ -16,12 +16,46 @@ code { font-family: Consolas, monospace; font-size: 8.6pt; background: #f3f5f9; 
 .box { background: #f6f8fb; border: 1px solid #d5dbe5; padding: 6px 9px; margin: 6px 0; }
 .warn { background: #fff6e8; border: 1px solid #f0c27a; padding: 6px 9px; margin: 6px 0; }
 ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
+.muted { color: #5b6577; }
 </style></head><body>
 <h1>영수증 관리 AI 솔루션 개발 현황</h1>
-<p class="sub">인스케이프 AX 해커톤 세션 1 · 2026.12.19 15시 기준 · 저장소 main 브랜치(PR #4~#14 병합)</p>
+<p class="sub">인스케이프 AX 해커톤 세션 1 · 2026.12.19 14시 30분 기준 · 저장소 main 브랜치(PR #4~#14 병합)</p>
 
 <div class="box"><b>접속</b> https://enscape-receipt.tail55926a.ts.net (휴대폰은 자동으로 <code>/m</code> 모바일 화면) · <b>로그인</b> 이름 + 비밀번호 (사원: <code>APP_PASSWORD</code>, 재무회계팀: <code>ADMIN_PASSWORD</code> — 값은 <code>app/.env</code>와 서버 <code>.env</code>에만 있음)<br>
 <b>구성</b> React 19 + Vite(화면) · Node HTTP 서버(<code>app/server</code>) · JSON 파일 저장(<code>server/data</code>) · AI: Claude Opus 5.5(기본) / 사내 qwen3.5:27b(<code>LOCAL_LLM</code> 설정 시)</div>
+
+<h2>0. 화면별 기능 (사원 · 관리자 / 앱 · 웹)</h2>
+<p class="muted">같은 주소 하나로 동작합니다. 로그인한 사람의 부서로 권한이 정해지고(재무회계팀 = 관리자), 휴대폰은 앱 화면(<code>/m</code>), PC는 웹 화면으로 들어갑니다.</p>
+<h3>사원 · 모바일 앱 (<code>/m</code>)</h3>
+<table><tr><th style="width:22%">기능</th><th>내용</th><th style="width:24%">화면 / 파일</th></tr>
+<tr><td>영수증 촬영·앨범 선택</td><td>사진 압축 업로드, 같은 사진 재등록 경고</td><td><code>MobileHome.tsx</code></td></tr>
+<tr><td>AI 인식 + 직접 확인 입력</td><td>거래처·결제일자·사업자번호·승인번호·금액 칸마다 후보 2개(AI값+흔한 실수값). <b>맞는 값을 고르면 후보가 사라짐</b>. AI와 다른 값은 빨간 칸 + 확인 팝업</td><td><code>Register.tsx</code></td></tr>
+<tr><td>봉투·면세 자동 분리</td><td>품목별 과세/면세/봉투 판별 → 공급가·부가세 재계산, 합계 0원 오차만 통과</td><td><code>lib/money.ts</code></td></tr>
+<tr><td>동반인원</td><td>사내(조직도 검색)·외부 인원, 최근 함께한 인원. <b>검색칸을 화면 위에 고정</b>해 키보드가 올라와도 결과가 보임</td><td><code>AttendeeSheet.tsx</code></td></tr>
+<tr><td>사용목적·프로젝트·차량</td><td>AI 추천·최근 사용 계정, 프로젝트 목록(최신순·종류 필터·완료 숨김·ERP 검색), 차량 관련 계정이면 차량 선택</td><td><code>ProjectPicker.tsx</code></td></tr>
+<tr><td>제출</td><td>확인 체크 + 제출 버튼 하단 고정. <b>빠진 칸이 있으면 그 칸으로 이동</b>해 안내</td><td><code>Register.tsx</code></td></tr>
+<tr><td>내 영수증 목록·상세·수정·삭제</td><td>사진 썸네일, 검증 전만 수정·삭제, 전표 검증 결과 배지(일치·불일치)</td><td><code>MobileHome.tsx</code>, <code>MobileReceipt.tsx</code></td></tr>
+</table>
+<h3>사원 · 웹 (<code>/me</code>)</h3>
+<table><tr><th style="width:22%">기능</th><th>내용</th><th style="width:24%">화면 / 파일</th></tr>
+<tr><td>내 사용내역</td><td>목록·상세(원본 사진), 수정·삭제, 엑셀 내보내기</td><td><code>pages/web/MyExpenses.tsx</code></td></tr>
+<tr><td>재무팀 전표 검증 결과</td><td>본인이 기표한 전표 거래의 일치·불일치 판정과 메모</td><td><code>MyExpenses.tsx</code>, <code>/api/my-ledger</code></td></tr>
+<tr><td>영수증 등록</td><td>웹 메뉴 '영수증 등록' → 모바일과 같은 등록 화면</td><td><code>TopNav.tsx</code></td></tr>
+</table>
+<h3>관리자(재무회계팀) · 웹 (<code>/admin</code>)</h3>
+<table><tr><th style="width:22%">기능</th><th>내용</th><th style="width:24%">화면 / 파일</th></tr>
+<tr><td>전표 검증</td><td>ERP 전표 엑셀 + 영수증 원본(PDF·PPTX·XLSX) 업로드 → 낱장 분리·AI 판독 → 거래 연결 → 일치·불일치·확인 필요, 근거(원본 대 전표) 보기, 검증 결과 저장, 엑셀</td><td><code>AdminAudit.tsx</code></td></tr>
+<tr><td>모바일 영수증 검증</td><td>사원이 올린 영수증 목록·필터, 영수증과 ERP 비교, AI 분석, 검증 완료 처리</td><td><code>AdminList.tsx</code>, <code>AdminDetail.tsx</code></td></tr>
+<tr><td>월말 정리</td><td>개인별·부서별 합계, 결산 준비 현황(전표 역방향 대사), 주최측 양식 26열 엑셀 내보내기(열 선택)</td><td><code>AdminMonthly.tsx</code>, <code>ClosingPanel.tsx</code></td></tr>
+<tr><td>ERP 전표</td><td>전표 엑셀 불러오기(헤더 동의어 매핑), 행 수정·삭제</td><td><code>AdminErp.tsx</code></td></tr>
+<tr><td>기준정보</td><td>프로젝트·계정과목/세부계정 관리, ERP 계정 동기화</td><td><code>AdminMaster.tsx</code></td></tr>
+<tr><td>내 사용내역</td><td>관리자 본인의 사용내역(사원 웹과 같음)</td><td><code>MyExpenses.tsx</code></td></tr>
+</table>
+<h3>관리자(재무회계팀) · 모바일 앱</h3>
+<table><tr><th style="width:22%">기능</th><th>내용</th></tr>
+<tr><td>본인 영수증 등록·관리</td><td>사원 모바일 앱과 같은 화면(<code>/m</code>)으로 본인 영수증 촬영·제출·수정</td></tr>
+<tr><td>검증 업무</td><td>관리자 전용 모바일 화면은 없음. 휴대폰으로 로그인하면 관리자 웹(전표 검증)으로 들어가며, 표가 넓어 PC 사용을 권장</td></tr>
+</table>
 
 <h2>1. 주최측 필수 기능 대응표</h2>
 <h3>직원용 모바일 앱</h3>
@@ -51,6 +85,7 @@ ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
 <tr><td>면세 대상(미가공 식료품, 수돗물, 연탄·무연탄, 생리용품, 도서·신문·잡지, 의료·교육·대중교통·주택임대 용역)은 합산하면 안 됨</td><td>AI 판독 규칙에 목록 그대로 반영(<code>server/claude.ts</code>, <code>server/scan.ts</code>). 영수증 전체가 면세 용역이면 면세=결제금액, 부가세 0</td></tr>
 <tr><td>관리자는 전체, 개인은 본인 것만</td><td>4장 참고. 서버에서 강제(화면만 숨기는 방식 아님)</td></tr>
 <tr><td>체크만 누르고 넘어감</td><td>후보 2개 + 직접 입력, AI와 다르면 팝업, 제출 때 다른 항목 목록 팝업, 확인 체크는 제출 버튼 바로 위</td></tr>
+<tr><td>모바일 사용성(시연 피드백)</td><td>후보 2개 중 맞는 값을 고르면 후보 숨김 · 동반인원 검색칸 상단 고정(키보드에 가려지지 않게) · 하단 확인 영역을 줄여 프로젝트가 가려지지 않게 · 제출 시 빠진 칸으로 이동 · 사진 없던 양식 샘플 5건(쿠팡·표씨네김밥집 등)에 원본 사진 연결 · 처리 시간·탭 수 표시 제거</td></tr>
 <tr><td>반복 오류 안내: 자동</td><td>봉투·면세 자동 분리로 대응. 사람별 반복 오류 집계는 미구현(5장)</td></tr>
 </table>
 

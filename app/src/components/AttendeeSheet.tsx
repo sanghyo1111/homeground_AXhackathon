@@ -44,7 +44,7 @@ export function AttendeeSheet({ value, onClose }: { value: Attendee[]; onClose: 
           <input className="input" placeholder="이름, 부서, 사번" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         </div>
         {error && <p className="field-error">{error}</p>}
-        <ul className="pick-list">
+        <ul className="att-list">
           {list.map((e) => (
             <li key={e.id}>
               <label className="pick">
