@@ -13,7 +13,7 @@ type Filter = 'all' | Status;
 
 export default function AdminList() {
   const nav = useNavigate();
-  const { rows, loading, error, accounts, projects, vouchers } = useAdminData();
+  const { rows, loading, error, accounts, projects, vouchers, replace } = useAdminData();
   const [tab, setTab] = useState<Filter>(() => (sessionStorage.getItem('adminTab') as Filter) || 'all');
   const [checked, setChecked] = useState<'pending' | 'confirmed' | ''>(() => (sessionStorage.getItem('adminChecked') as never) ?? 'pending');
   const [q, setQ] = useState('');
@@ -40,7 +40,7 @@ export default function AdminList() {
             return { 대사결과: STATUS_LABEL[a.status], ERP전표번호: a.match.voucher?.voucherNo ?? '', 'ERP-영수증 차액': a.gap ?? '', 사유: a.reasons.join(' / '), 검증: isConfirmed(r, a) ? `확인(${r.review.reviewer} ${kst(r.review.reviewedAt)})` : '미확인', 검토메모: r.review.memo ?? '' };
           })}><Icon name="download" size={18} />검증결과 다운로드</button>
         </div>
-        {!loading && !error && <ClosingPanel rows={rows} vouchers={vouchers} open={(id) => { saveQueue([id]); nav(`/admin/${id}`); }} />}
+        {!loading && !error && <ClosingPanel rows={rows} vouchers={vouchers} open={(id) => { saveQueue([id]); nav(`/admin/${id}`); }} onSaved={replace} />}
         <div className="row between wrap gap">
           <div className="tabs">
             <button className={tab === 'all' ? 'on' : ''} onClick={() => pick('all')}>전체 {count('all')}</button>
@@ -64,7 +64,7 @@ export default function AdminList() {
                     <td><span className={`badge ${STATUS_BADGE[a.status]}`}>{STATUS_LABEL[a.status]}</span>{a.reasons.length > 1 && <span className="muted small"> 외 {a.reasons.length - 1}건</span>}</td>
                     <td className="num">{dot(r.transactionDate)}</td>
                     <td>{r.employeeName} <span className="muted">/ {r.dept}</span></td>
-                    <td>{r.merchantNameKo ?? r.merchantName}</td>
+                    <td>{r.merchantNameKo ?? r.merchantName}{r.editedFields?.length ? <span className="badge badge-warning ml" title={`사원이 AI 인식값과 다르게 입력: ${r.editedFields.join(", ")}`}>수동 입력 {r.editedFields.length}</span> : null}</td>
                     <td>{r.isOverseas ? '해외' : r.region ?? '—'}</td>
                     <td className="r">{won(r.totalAmount)}{r.isOverseas && <span className="muted small"> {r.currency}</span>}</td>
                     <td className="r">{won(a.match.voucher?.totalAmount)}</td>

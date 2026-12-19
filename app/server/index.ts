@@ -50,6 +50,18 @@ const auditScans = store('audit-scans.json', {});   // 모델+이미지 해시 �
 const auditSession = store('audit-session.json', null); // 전표 검증 화면에 올린 전표·영수증 파일
 const owners = store('upload-owners.json', {});
 const auditReviews = store('audit-reviews.json', {}); // 전표 거래 id → 재무팀 검증 결과
+const closedMonths = store('closed-months.json', []); // 마감한 달(YYYY-MM): 사원 등록·수정·삭제 막음
+const closingDone = store('closing-done.json', {}); // 재무팀이 예외·증빙 미연결 전표를 바로 검증 완료로 넘긴 것 {전표번호: {by, at, memo}}
+const editLog = store('edit-log.json', []); // 재무팀 수정 기록(추가만, 고치거나 지우는 API 없음)
+const monthClosed = (d: unknown) => typeof d === 'string' && (closedMonths.read() as string[]).includes(d.slice(0, 7));
+const CLOSED_MSG = (d: string) => `${d.slice(0, 7).replace('-', '년 ')}월은 마감되어 등록·수정·삭제할 수 없습니다. 재무팀에 문의해 주세요`;
+/** 재무팀 수정 기록: 누가·언제·무엇을, 바뀐 칸의 원래 값과 새 값 */
+function logEdit(me: { id: string; name: string }, target: string, action: string, before: Record<string, unknown>, after: Record<string, unknown>) {
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
+  if (!keys.length) return;
+  const pick = (o: Record<string, unknown>) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
+  editLog.write([...(editLog.read() as unknown[]), { at: new Date().toISOString(), by: me.name, byId: me.id, target, action, before: pick(before), after: pick(after) }]);
+}
 const MAX_FILE = 60 * 1024 * 1024;
 const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const run = promisify(execFile);
@@ -59,6 +71,10 @@ async function localExtract(base64: string) {
   const job = () => scanImage(base64, '');
   const { receipts: [r] } = await (localQueue = localQueue.catch(() => {}).then(job)) as { receipts: any[] };
   if (!r) throw Object.assign(new Error('영수증을 찾지 못했습니다. 다시 찍어 주세요'), { status: 422 });
+  return toFields(r);
+}
+/** 원본 판독 결과 한 장 → 등록 화면 입력값 형식 */
+function toFields(r: any) {
   return {
     isOverseas: false, currency: 'KRW', receiptType: '신용카드매출전표', merchantName: r.merchant, merchantNameKo: null, businessNumber: r.bizNo,
     transactionDate: r.date, transactionTime: r.time, approvalNumber: r.approvalNo, totalAmount: r.total, taxableSupplyAmount: r.taxableSupply,
@@ -69,11 +85,24 @@ async function localExtract(base64: string) {
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 // 달력에 있는 날짜·시각인지까지 본다 (2026-02-31, 25:70 거절)
-const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime()) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 const isTime = (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v);
 const etag = (v: unknown) => `"${sha(Buffer.from(JSON.stringify(v))).slice(0, 16)}"`;
 // 전표 거래의 검증 대상 값. 전표를 다시 올려 값이 바뀌면 기존 검증 완료는 무효
 const txnSig = (t: any) => [t.date, t.total, t.supply, t.vat, t.bizNo].join('|');
+/** 전표·영수증 수정값 검사: 결제일·거래처·사업자번호·결제금액·과세 공급가액·부가세 */
+function txnFix(raw: any): string | { date?: string; merchant?: string; bizNo?: string; approval?: string; total?: number; supply?: number; vat?: number; exempt?: number } {
+  if (!raw || typeof raw !== 'object') return '수정 내용이 없습니다';
+  const out: any = {};
+  if (raw.date !== undefined) { if (!isDate(raw.date)) return '결제일이 올바르지 않습니다'; out.date = raw.date; }
+  if (raw.merchant !== undefined) { if (typeof raw.merchant !== 'string' || !raw.merchant.trim() || raw.merchant.length > 100) return '거래처가 올바르지 않습니다'; out.merchant = raw.merchant.trim(); }
+  if (raw.bizNo !== undefined) { if (typeof raw.bizNo !== 'string' || !/^\d{10}$/.test(raw.bizNo)) return '사업자번호는 숫자 10자리입니다'; out.bizNo = raw.bizNo; }
+  // 전표에 비어 있던 칸(승인번호 등)도 재무팀이 채운다
+  if (raw.approval !== undefined) { if (typeof raw.approval !== 'string' || !/^[0-9A-Za-z-]{1,20}$/.test(raw.approval)) return '승인번호는 숫자·영문 20자 이내입니다'; out.approval = raw.approval; }
+  for (const k of ['total', 'supply', 'vat', 'exempt']) if (raw[k] !== undefined) { if (!Number.isInteger(raw[k]) || raw[k] < 0) return '금액은 0 이상의 원 단위 정수여야 합니다'; out[k] = raw[k]; }
+  if (!Object.keys(out).length) return '수정 내용이 없습니다';
+  return out;
+}
 const findTxn = (id: string) => (auditSession.read()?.ledger ?? []).flatMap((v: any) => v.txns).find((t: any) => t.id === id);
 /** 등록·수정 공통 검증: 날짜, 금액 합계, 기준정보 존재, 본인 동반. 통과하면 null */
 const EDITABLE_KEYS = Object.fromEntries(['transactionDate', 'merchantName', 'totalAmount', 'vatAmount', 'accountCode', 'subCode', 'projectCode', 'businessNumber', 'approvalNumber', 'transactionTime', 'taxableSupplyAmount', 'exemptAmount', 'address', 'region', 'vehicle', 'attendees'].map((k) => [k, true]));
@@ -112,6 +141,38 @@ async function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<any> {
   catch { throw Object.assign(new Error('잘못된 요청 형식입니다'), { status: 400 }); }
 }
 
+/** 파일(PDF·PPTX·XLSX·이미지) → 영수증 낱장 이미지 목록. 같은 파일은 다시 나누지 않는다 */
+async function splitFile(name: unknown, data: unknown) {
+  const ext = String(name ?? '').toLowerCase().match(/\.(pdf|pptx|xlsx|xlsm|jpe?g|png|webp)$/)?.[1];
+  if (!ext || typeof data !== 'string') throw Object.assign(new Error('PDF·PPTX·XLSX·이미지 파일만 올릴 수 있습니다'), { status: 400 });
+  const buf = Buffer.from(data.replace(/^data:[^,]*,/, ''), 'base64');
+  if (buf.length > MAX_FILE) throw Object.assign(new Error('파일이 너무 큽니다 (60MB 이하)'), { status: 413 });
+  const hash = sha(buf).slice(0, 16);
+  const cache = auditFiles.read();
+  if (!cache[hash]) {
+    const src = join(DATA, `src-${hash}.${ext}`);
+    writeFileSync(src, buf);
+    const { stdout } = await run(PYTHON, [join(ROOT, 'units.py'), src, UPLOADS, hash], { maxBuffer: 20 * 1024 * 1024, timeout: 300_000, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+    cache[hash] = JSON.parse(stdout).map((u: any) => ({ id: u.id, label: u.label, caption: u.caption, image: `${u.id}.jpg` }));
+    auditFiles.write({ ...auditFiles.read(), [hash]: cache[hash] });
+  }
+  return { hash, units: cache[hash] };
+}
+/** 낱장 이미지 판독(같은 이미지는 캐시) */
+async function scanUnit(unitId: string) {
+  if (!/^[\w-]+$/.test(unitId)) throw Object.assign(new Error('잘못된 이미지 번호입니다'), { status: 400 });
+  const file = join(UPLOADS, `${unitId}.jpg`);
+  if (!existsSync(file)) throw Object.assign(new Error('이미지를 찾을 수 없습니다'), { status: 404 });
+  const buf = readFileSync(file);
+  const key = `${SCAN_VERSION}:${sha(buf)}`;
+  const hit = auditScans.read()[key];
+  if (hit) return { ...hit, cached: true };
+  const job = () => scanImage(buf.toString('base64'), '');
+  const result = await (LOCAL ? (localQueue = localQueue.catch(() => {}).then(job)) : job()) as object;
+  auditScans.write({ ...auditScans.read(), [key]: result });
+  return result;
+}
+
 function saveImage(dataUrl: string) {
   const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl ?? '');
   if (!m) throw Object.assign(new Error('이미지 형식이 올바르지 않습니다'), { status: 400 });
@@ -133,34 +194,29 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/api\/me$/, (req, res) => send(res, 200, { user: sessionOf(req), llm: LOCAL ? 'local' : 'claude' })],
   ['POST', /^\/api\/audit\/files$/, async (req, res) => {
     const { name, data } = await readJson(req, MAX_FILE * 1.4);
-    const ext = String(name ?? '').toLowerCase().match(/\.(pdf|pptx|xlsx|xlsm|jpe?g|png|webp)$/)?.[1];
-    if (!ext || typeof data !== 'string') return send(res, 400, { error: 'PDF·PPTX·XLSX·이미지 파일만 올릴 수 있습니다' });
-    const buf = Buffer.from(data.replace(/^data:[^,]*,/, ''), 'base64');
-    if (buf.length > MAX_FILE) return send(res, 413, { error: '파일이 너무 큽니다 (60MB 이하)' });
-    const hash = sha(buf).slice(0, 16);
-    const cache = auditFiles.read();
-    if (!cache[hash]) {
-      const src = join(DATA, `src-${hash}.${ext}`);
-      writeFileSync(src, buf);
-      const { stdout } = await run(PYTHON, [join(ROOT, 'units.py'), src, UPLOADS, hash], { maxBuffer: 20 * 1024 * 1024, timeout: 300_000, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
-      cache[hash] = JSON.parse(stdout).map((u: any) => ({ id: u.id, label: u.label, caption: u.caption, image: `${u.id}.jpg` }));
-      auditFiles.write(cache);
-    }
-    send(res, 200, { hash, units: cache[hash] });
+    send(res, 200, await splitFile(name, data));
   }],
   ['POST', /^\/api\/audit\/scan$/, async (req, res) => {
     const { unitId } = await readJson(req);
-    if (!/^[\w-]+$/.test(String(unitId))) return send(res, 400, { error: '잘못된 이미지 번호입니다' });
-    const file = join(UPLOADS, `${unitId}.jpg`);
-    if (!existsSync(file)) return send(res, 404, { error: '이미지를 찾을 수 없습니다' });
-    const buf = readFileSync(file);
-    const key = `${SCAN_VERSION}:${sha(buf)}`;
-    const hit = auditScans.read()[key];
-    if (hit) return send(res, 200, { ...hit, cached: true });
-    const job = () => scanImage(buf.toString('base64'), '');
-    const result = await (LOCAL ? (localQueue = localQueue.catch(() => {}).then(job)) : job()) as object;
-    auditScans.write({ ...auditScans.read(), [key]: result });
-    send(res, 200, result);
+    send(res, 200, await scanUnit(String(unitId)));
+  }],
+  // 사원 일괄 업로드: 사진·PDF·PPTX 여러 파일 → 낱장 분리. 나눈 이미지는 올린 사원 것으로 기록
+  ['POST', /^\/api\/bulk\/files$/, async (req, res) => {
+    const { name, data } = await readJson(req, MAX_FILE * 1.4);
+    const out = await splitFile(name, data);
+    const me = sessionOf(req)!;
+    const own = owners.read() as Record<string, string>;
+    owners.write({ ...own, ...Object.fromEntries(out.units.filter((u: any) => !own[u.image]).map((u: any) => [u.image, me.id])) });
+    send(res, 200, { units: out.units.filter((u: any) => (own[u.image] ?? me.id) === me.id || me.role === 'admin') });
+  }],
+  // 나눈 이미지 한 장 판독 → 영수증 여러 장(등록 화면 형식). 본인이 올린 이미지만
+  ['POST', /^\/api\/bulk\/scan$/, async (req, res) => {
+    const { unitId } = await readJson(req);
+    const me = sessionOf(req)!;
+    if (me.role !== 'admin' && (owners.read() as any)[`${unitId}.jpg`] !== me.id) return send(res, 403, { error: '본인이 올린 파일만 읽을 수 있습니다' });
+    const scan = await scanUnit(String(unitId)) as { receipts: any[] };
+    const hash = sha(readFileSync(join(UPLOADS, `${unitId}.jpg`)));
+    send(res, 200, { receipts: scan.receipts.filter((r) => !r.canceled).map((r, i) => ({ position: r.position, imageFile: `${unitId}.jpg`, imageHash: `${hash}#${i}`, fields: toFields(r) })) });
   }],
   // 저장된 전표 검증 자료 + 이미 읽은 판독 결과(캐시)를 한 번에 돌려준다
   ['GET', /^\/api\/audit\/session$/, (_q, res) => {
@@ -177,19 +233,89 @@ const routes: [string, RegExp, Handler][] = [
   ['PUT', /^\/api\/audit\/session$/, async (req, res) => {
     const body = await readJson(req);
     if (!body || !Array.isArray(body.ledger) || !Array.isArray(body.files)) return send(res, 400, { error: '전표 검증 자료 형식이 아닙니다' });
-    auditSession.write({ ledgerName: String(body.ledgerName ?? ''), ledger: body.ledger, files: body.files });
+    // 관리자가 고친 판독값(receiptFixes)은 화면이 보내지 않으므로 그대로 둔다
+    // 다른 관리자·탭에서 먼저 고친 전표 값은 화면이 가진 옛 값으로 덮지 않는다
+    const prev = auditSession.read() ?? {};
+    const edited = new Map((prev.ledger ?? []).flatMap((v: any) => v.txns).filter((t: any) => t.editedAt).map((t: any) => [t.id, t]));
+    const ledger = body.ledger.map((v: any) => ({ ...v, txns: (v.txns ?? []).map((t: any) => { const e: any = edited.get(t.id); return e && (t.editedAt ?? '') < e.editedAt ? e : t; }) }));
+    auditSession.write({ ...prev, ledgerName: String(body.ledgerName ?? ''), ledger, files: body.files });
     send(res, 200, { ok: true });
+  }],
+  // 재무팀이 전표 거래를 고친다: 전표 검증 자료와 ERP 전표 목록에 함께 반영
+  ['PATCH', /^\/api\/audit\/txns\/([\w-]+)$/, async (req, res, _u, [id]) => {
+    const me = sessionOf(req)!;
+    const fix = txnFix(await readJson(req));
+    if (typeof fix === 'string') return send(res, 400, { error: fix });
+    // 금액을 고치면 저장 전에 합계부터 맞춰 본다 (공급가액+면세+부가세 = 결제금액)
+    const cur = vouchers.read().find((v: any) => v.voucherNo === id);
+    if (cur && ['total', 'supply', 'vat', 'exempt'].some((k) => k in fix)) {
+      const total = fix.total ?? cur.totalAmount, vat = fix.vat ?? cur.vatAmount, supply = fix.supply ?? cur.taxableSupplyAmount;
+      const sum = supply + (fix.exempt ?? cur.exemptAmount ?? 0) + vat;
+      if (sum !== total) return send(res, 400, { error: `전표 금액이 맞지 않습니다: 공급가액+면세+부가세 ${sum.toLocaleString()} ≠ 결제금액 ${total.toLocaleString()}` });
+    }
+    const s = auditSession.read();
+    const findTxnBefore = (s?.ledger ?? []).flatMap((v: any) => v.txns).find((t: any) => t.id === id);
+    if (!cur && findTxnBefore && ['total', 'supply', 'vat'].some((k) => k in fix)) { // ERP 목록에 없는 업로드 전표도 금액은 맞아야 한다
+      const total = fix.total ?? findTxnBefore.total, supply = fix.supply ?? findTxnBefore.supply, vat = fix.vat ?? findTxnBefore.vat;
+      if (supply + vat > total) return send(res, 400, { error: `전표 금액이 맞지 않습니다: 공급가액+부가세 ${(supply + vat).toLocaleString()} > 결제금액 ${total.toLocaleString()}` });
+    }
+    let txn: any = null;
+    if (s?.ledger) {
+      const ledger = s.ledger.map((v: any) => ({ ...v, txns: v.txns.map((t: any) => {
+        if (t.id !== id) return t;
+        const n = { ...t, ...fix, editedBy: me.name, editedAt: new Date().toISOString() };
+        n.expense = n.vatRow ? n.total - n.vat : n.total; // 비용 = 결제금액 − 부가세(공제 거래)
+        txn = n;
+        return n;
+      }) }));
+      if (txn) auditSession.write({ ...s, ledger });
+    }
+    const list = vouchers.read();
+    const vi = list.findIndex((v: any) => v.voucherNo === id);
+    if (vi >= 0) {
+      const v = list[vi];
+      const total = fix.total ?? v.totalAmount, vat = fix.vat ?? v.vatAmount, supply = fix.supply ?? v.taxableSupplyAmount;
+      const exempt = fix.exempt ?? v.exemptAmount ?? Math.max(0, total - supply - vat);
+      const next = { ...v, transactionDate: fix.date ?? v.transactionDate, merchantName: fix.merchant ?? v.merchantName, businessNumber: fix.bizNo ?? v.businessNumber,
+        approvalNumber: fix.approval ?? v.approvalNumber,
+        totalAmount: total, vatAmount: vat, taxableSupplyAmount: supply, exemptAmount: exempt, expenseAmount: txn ? txn.expense : total - vat,
+        editedBy: me.name, editedAt: new Date().toISOString() };
+      vouchers.write(list.map((x: any, i: number) => (i === vi ? next : x)));
+    }
+    if (!txn && vi < 0) return send(res, 404, { error: '전표에서 거래를 찾을 수 없습니다' });
+    if (cur) logEdit(me, `voucher:${id}`, '전표 수정', { date: cur.transactionDate, merchant: cur.merchantName, bizNo: cur.businessNumber, approval: cur.approvalNumber, total: cur.totalAmount, supply: cur.taxableSupplyAmount, vat: cur.vatAmount, exempt: cur.exemptAmount },
+      { date: fix.date ?? cur.transactionDate, merchant: fix.merchant ?? cur.merchantName, bizNo: fix.bizNo ?? cur.businessNumber, approval: fix.approval ?? cur.approvalNumber, total: fix.total ?? cur.totalAmount, supply: fix.supply ?? cur.taxableSupplyAmount, vat: fix.vat ?? cur.vatAmount, exempt: fix.exempt ?? cur.exemptAmount });
+    else if (txn) logEdit(me, `voucher:${id}`, '전표 수정', Object.fromEntries(Object.keys(fix).map((k) => [k, findTxnBefore?.[k] ?? null])), fix);
+    send(res, 200, { ok: true, txn });
+  }],
+  // 재무팀이 원본 영수증 판독값을 고친다 (AI가 잘못 읽은 경우). 판독 캐시는 두고 고친 값만 따로 저장
+  ['PATCH', /^\/api\/audit\/receipts\/([\w-]+)\/(\d+)$/, async (req, res, _u, [unitId, n]) => {
+    const me = sessionOf(req)!;
+    const fix = txnFix(await readJson(req));
+    if (typeof fix === 'string') return send(res, 400, { error: fix });
+    const s = auditSession.read();
+    if (!s?.files?.some((f: any) => f.units.some((u: any) => u.id === unitId))) return send(res, 404, { error: '영수증 원본을 찾을 수 없습니다' });
+    const key = `${unitId}#${n}`;
+    const img = join(UPLOADS, `${unitId}.jpg`);
+    const ai = existsSync(img) ? (auditScans.read() as any)[`${SCAN_VERSION}:${sha(readFileSync(img))}`]?.receipts?.[+n] : null;
+    const was = { date: ai?.date, merchant: ai?.merchant, bizNo: ai?.bizNo, total: ai?.total, supply: ai?.taxableSupply, vat: ai?.vat, ...(s.receiptFixes?.[key] ?? {}) };
+    logEdit(me, `scan:${key}`, '원본 판독값 수정', was, { ...was, ...fix });
+    const receiptFixes = { ...(s.receiptFixes ?? {}), [key]: { ...(s.receiptFixes?.[key] ?? {}), ...fix, editedBy: me.name, editedAt: new Date().toISOString() } };
+    auditSession.write({ ...s, receiptFixes });
+    send(res, 200, { ok: true, fix: receiptFixes[key] });
   }],
   ['PUT', /^\/api\/audit\/reviews\/([\w-]+)$/, async (req, res, _u, [id]) => {
     const me = sessionOf(req)!;
     const { status, verdict, memo } = await readJson(req);
     const all = auditReviews.read();
-    if (status === 'pending') { delete all[id]; auditReviews.write(all); return send(res, 200, { ok: true }); }
+    if (status === 'pending') { if (all[id]) logEdit(me, `voucher:${id}`, '전표 검증 취소', { review: 'confirmed' }, { review: 'pending' }); delete all[id]; auditReviews.write(all); return send(res, 200, { ok: true }); }
     if (status !== 'confirmed' || !['match', 'mismatch', 'review'].includes(verdict)) return send(res, 400, { error: '검증 결과 형식이 아닙니다' });
     const t = findTxn(id);
     if (!t) return send(res, 404, { error: '전표에서 거래를 찾을 수 없습니다' });
     all[id] = { status, verdict, sig: txnSig(t), memo: String(memo ?? '').slice(0, 500), reviewer: me.name, reviewerId: me.id, reviewedAt: new Date().toISOString() };
-    auditReviews.write(all); send(res, 200, all[id]);
+    auditReviews.write(all);
+    logEdit(me, `voucher:${id}`, '전표 검증 완료', { review: 'pending' }, { review: 'confirmed', verdict });
+    send(res, 200, all[id]);
   }],
   // 내 법인카드 사용내역(ERP 전표 중 내가 작성한 거래)과 재무팀 검증 상태
   ['GET', /^\/api\/my-ledger$/, (req, res) => {
@@ -198,7 +324,8 @@ const routes: [string, RegExp, Handler][] = [
     const reviews = auditReviews.read();
     const txns = (s?.ledger ?? []).flatMap((v: any) => v.txns.filter((t: any) => t.writerId === me.id)
       .map((t: any) => ({ id: t.id, voucherNo: t.voucherNo, date: t.date, merchant: t.merchant, account: t.account, subAccount: t.subAccount, memo: t.memo, total: t.total, vat: t.vat,
-        review: reviews[t.id]?.sig === txnSig(t) ? reviews[t.id] : null })));
+        // 일치·불일치 판정과 메모는 재무팀만 본다. 사원에게는 검증 완료 여부만
+        review: reviews[t.id]?.sig === txnSig(t) ? { reviewer: reviews[t.id].reviewer, reviewedAt: reviews[t.id].reviewedAt } : null })));
     send(res, 200, txns);
   }],
   ['GET', /^\/api\/employees$/, async (_q, res, url) => {
@@ -258,6 +385,33 @@ const routes: [string, RegExp, Handler][] = [
     const fields = LOCAL ? await localExtract(img.base64) : await extractReceipt(img.base64, img.mime as any, accounts.read());
     send(res, 200, { imageFile: img.file, imageHash: img.hash, duplicateOf, fields });
   }],
+  ['GET', /^\/api\/closed-months$/, (_q, res) => send(res, 200, closedMonths.read())],
+  ['PUT', /^\/api\/closed-months\/(\d{4}-\d{2})$/, async (req, res, _u, [ym]) => {
+    const { closed } = await readJson(req);
+    const was = (closedMonths.read() as string[]).includes(ym);
+    const now = (closedMonths.read() as string[]).filter((m) => m !== ym);
+    const next = closed ? [...now, ym].sort() : now;
+    closedMonths.write(next);
+    logEdit(sessionOf(req)!, `month:${ym}`, closed ? '월 마감' : '마감 해제', { closed: was }, { closed: !!closed });
+    send(res, 200, next);
+  }],
+  ['GET', /^\/api\/closing-done$/, (_q, res) => send(res, 200, closingDone.read())],
+  ['PUT', /^\/api\/closing-done\/([\w-]{1,40})$/, async (req, res, _u, [no]) => {
+    const me = sessionOf(req)!;
+    const { done, memo } = await readJson(req);
+    const all = { ...closingDone.read() };
+    const was = !!all[no];
+    if (done) all[no] = { by: me.name, at: new Date().toISOString(), memo: String(memo ?? '').slice(0, 200) };
+    else delete all[no];
+    closingDone.write(all);
+    if (was !== !!done) logEdit(me, `voucher:${no}`, done ? '결산 검증 완료(예외 승인)' : '결산 검증 완료 취소', { done: was }, { done: !!done, ...(done && memo ? { memo: String(memo).slice(0, 200) } : {}) });
+    send(res, 200, all);
+  }],
+  // 재무팀 수정 기록. target=receipt:ID, voucher:전표번호, scan:이미지#순번 (여러 개는 쉼표)
+  ['GET', /^\/api\/edit-log$/, (_q, res, url) => {
+    const want = new Set((url.searchParams.get('target') ?? '').split(',').filter(Boolean));
+    send(res, 200, (editLog.read() as any[]).filter((e) => !want.size || want.has(e.target)).slice(-200).reverse());
+  }],
   ['GET', /^\/api\/receipts$/, (req, res, url) => {
     const me = sessionOf(req)!;
     // 사원은 본인 것만. 관리자는 전체(사번 지정 시 그 사람 것)
@@ -277,6 +431,7 @@ const routes: [string, RegExp, Handler][] = [
     const clean = Object.fromEntries(Object.entries(body).filter(([k]) => !/card|owner|holder/i.test(k)));
     const problem = receiptProblem(clean, me.id);
     if (problem) return send(res, 400, { error: problem });
+    if (me.role !== 'admin' && monthClosed(clean.transactionDate)) return send(res, 409, { error: CLOSED_MSG(clean.transactionDate as string) });
     const rec = { ...clean, expenseAmount: expenseOf(clean), id: `R${Date.now().toString(36).toUpperCase()}${randomUUID().slice(0, 4).toUpperCase()}`, createdAt: new Date().toISOString(), review: { status: 'pending' } };
     receipts.write([rec, ...all]);
     send(res, 201, rec);
@@ -293,6 +448,7 @@ const routes: [string, RegExp, Handler][] = [
     if (idx < 0 || (me.role !== 'admin' && all[idx].employeeId !== me.id)) return send(res, 404, { error: '영수증을 찾을 수 없습니다' });
     const body: Record<string, unknown> = Object.fromEntries(Object.entries(raw).filter(([k]) => ['elapsedMs', 'tapCount'].includes(k) && Number.isInteger(raw[k]) && raw[k] >= 0));
     if (raw.review === undefined && !Object.keys(raw).some((k) => k in EDITABLE_KEYS) && !Object.keys(body).length) return send(res, 400, { error: '바꿀 내용이 없습니다' });
+    if (me.role !== 'admin' && monthClosed(all[idx].transactionDate)) return send(res, 409, { error: CLOSED_MSG(all[idx].transactionDate) });
     if (raw.review !== undefined) { // 검증 처리는 재무팀만, 검증자는 서버가 기록
       if (me.role !== 'admin') return send(res, 403, { error: '검증은 재무팀만 할 수 있습니다' });
       const st = raw.review?.status;
@@ -325,21 +481,39 @@ const routes: [string, RegExp, Handler][] = [
     };
     const edits = Object.entries(raw).filter(([k]) => k in EDITABLE);
     if (edits.length) {
+      const closed = [all[idx].transactionDate, raw.transactionDate].find(monthClosed); // 날짜를 바꿔 마감을 피하지 못하게 둘 다 본다
+      if (me.role !== 'admin' && closed) return send(res, 409, { error: CLOSED_MSG(closed) });
       if (all[idx].review?.status === 'confirmed') return send(res, 409, { error: '검증이 끝난 영수증은 수정할 수 없습니다' });
-      if (me.id !== all[idx].employeeId) return send(res, 403, { error: '본인 영수증만 수정할 수 있습니다' });
+      if (me.role !== 'admin' && me.id !== all[idx].employeeId) return send(res, 403, { error: '본인 영수증만 수정할 수 있습니다' });
       const bad = edits.find(([k, v]) => !EDITABLE[k](v));
       if (bad) return send(res, 400, { error: `${bad[0]} 값이 올바르지 않습니다` });
       Object.assign(body, Object.fromEntries(edits));
       const total = (body.totalAmount ?? all[idx].totalAmount) as number | null;
       const vat = (body.vatAmount ?? all[idx].vatAmount) as number | null;
       if (total != null && vat != null && vat > total) return send(res, 400, { error: '부가세가 결제금액보다 클 수 없습니다' });
-      const problem = receiptProblem({ ...all[idx], ...body }, me.id);
+      // 재무팀이 금액·거래처만 고칠 때는 사원이 고른 사용목적·프로젝트(기준정보가 바뀌었을 수 있음)는 다시 따지지 않는다
+      const keep = me.id !== all[idx].employeeId ? { accountCode: 'accountCode' in body ? body.accountCode : null, projectCode: 'projectCode' in body ? body.projectCode : null } : {};
+      const problem = receiptProblem({ ...all[idx], ...body, ...keep }, all[idx].employeeId);
       if (problem) return send(res, 400, { error: problem });
       body.expenseAmount = expenseOf({ ...all[idx], ...body });
-      body.editedByEmployeeAt = new Date().toISOString();
+      if (me.id === all[idx].employeeId) {
+        body.editedByEmployeeAt = new Date().toISOString();
+        // 제출 뒤 사원이 고친 칸도 AI 인식값과 다르면 '수동 입력'으로 남긴다(재무팀이 볼 수 있게)
+        const ai = all[idx].ai ?? {};
+        // 이번에 고친 칸은 다시 판정(AI 값으로 되돌렸으면 표시를 지운다)
+        const touched = new Set(edits.map(([k]) => k));
+        const manual = edits.filter(([k, v]) => k in ai && JSON.stringify(ai[k] ?? null) !== JSON.stringify(v ?? null)).map(([k]) => k);
+        body.editedFields = [...new Set([...(all[idx].editedFields ?? []).filter((k: string) => !touched.has(k)), ...manual])];
+      }
+      else body.editedByAdmin = { name: me.name, at: new Date().toISOString(), fields: edits.map(([k]) => k) };
     }
     const next = { ...all[idx], ...body, updatedAt: new Date().toISOString() };
     receipts.write(all.map((r: any, i: number) => (i === idx ? next : r)));
+    if (me.role === 'admin') {
+      const keys = [...edits.map(([k]) => k), ...(body.review ? ['review'] : [])];
+      const view = (o: any) => Object.fromEntries(keys.map((k) => [k, k === 'review' ? o.review?.status ?? null : o[k]]));
+      logEdit(me, `receipt:${id}`, body.review ? (body.review as any).status === 'pending' && all[idx].review?.status === 'confirmed' ? '검증 취소' : '검증 처리' : '영수증 수정', view(all[idx]), view(next));
+    }
     send(res, 200, next);
   }],
   ['DELETE', /^\/api\/receipts\/([\w-]+)$/, (req, res, _u, [id]) => {
@@ -348,6 +522,7 @@ const routes: [string, RegExp, Handler][] = [
     if (!r) return send(res, 404, { error: '영수증을 찾을 수 없습니다' });
     if (r.employeeId !== sessionOf(req)!.id) return send(res, 403, { error: '본인 영수증만 삭제할 수 있습니다' });
     if (r.review?.status === 'confirmed') return send(res, 409, { error: '검증이 끝난 영수증은 삭제할 수 없습니다' });
+    if (monthClosed(r.transactionDate)) return send(res, 409, { error: CLOSED_MSG(r.transactionDate) });
     receipts.write(all.filter((x: any) => x.id !== id));
     send(res, 200, { ok: true });
   }],
@@ -389,7 +564,7 @@ function serveStatic(res: ServerResponse, pathname: string) {
 const PUBLIC_API = new Set(['/api/login', '/api/logout', '/api/me']);
 // 재무팀 전용: 전표 검증, ERP 전표·계정과목 변경
 const isAdminOnly = (method: string, path: string) =>
-  path.startsWith('/api/audit/') || path === '/api/erp-vouchers' || path === '/api/accounts/sync-erp' || (method !== 'GET' && (path === '/api/accounts' || path === '/api/projects'));
+  path.startsWith('/api/audit/') || path === '/api/edit-log' || path.startsWith('/api/closing-done') || (method !== 'GET' && path.startsWith('/api/closed-months')) || path === '/api/erp-vouchers' || path === '/api/accounts/sync-erp' || (method !== 'GET' && (path === '/api/accounts' || path === '/api/projects'));
 
 createServer(async (req, res) => {
   try { await handle(req, res); }

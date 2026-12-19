@@ -59,7 +59,7 @@ export function AttendeeSheet({ value, onClose }: { value: Attendee[]; onClose: 
         <h3>외부 인원</h3>
         <div className="ext-row">
           <input className="input" placeholder="이름" value={ext.name} onChange={(e) => setExt({ ...ext, name: e.target.value })} />
-          <input className="input" placeholder="소속" value={ext.org} onChange={(e) => setExt({ ...ext, org: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addExternal()} />
+          <input className="input" placeholder="소속" value={ext.org} onChange={(e) => setExt({ ...ext, org: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && addExternal()} />
           <button className="btn btn-secondary" onClick={addExternal}>추가</button>
         </div>
         <div className="chips">

@@ -1,4 +1,4 @@
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import { getUser, signOut } from '../lib/session';
 
 /** 메뉴는 로그인한 사람의 권한으로 정한다. 재무팀은 관리자 메뉴 + 내 사용내역 */
@@ -9,7 +9,8 @@ export function TopNav(_props: { role?: 'employee' | 'admin' }) {
     : [['/me', '내 사용내역'], ['/m', '영수증 등록']];
   return (
     <header className="topnav">
-      <Link to="/" className="brand">enscape <span>영수증 관리</span></Link>
+      {/* 서비스 이름표: 메뉴와 같은 곳으로 가는 링크를 두지 않는다 */}
+      <div className="brand" aria-label="enscape 영수증 관리 서비스">enscape <span>영수증 관리</span></div>
       <nav>
         {links.map(([to, label]) => <NavLink key={to} to={to} end className={({ isActive }) => (isActive ? 'on' : '')}>{label}</NavLink>)}
       </nav>

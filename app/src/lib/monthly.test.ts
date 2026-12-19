@@ -22,3 +22,21 @@ test('사람·부서별 건수와 합계', () => {
   expect(tally([r('A', 'X', 100), r('A', 'X', 50), r('B', 'Y', 300)], 'person').map((t) => [t.key, t.count, t.total])).toEqual([['B', 1, 300], ['A', 2, 150]]);
   expect(tally([r('A', 'X', 100), r('B', 'X', 50)], 'dept')).toEqual([expect.objectContaining({ key: 'X', count: 2, total: 150 })]);
 });
+
+test('코스트센터: (제) 계정은 프로젝트명, (판) 계정은 부서 (주최측 샘플 5건 규칙)', () => {
+  const erp: Account[] = [
+    { code: '(제)여비교통비', name: '(제)여비교통비', subs: [{ code: '국내식비', name: '국내식비' }] },
+    { code: '(판)복리후생비', name: '(판)복리후생비', subs: [{ code: '석식대', name: '석식대' }] },
+  ];
+  const projects = [{ code: 'ESP2604003', name: '동원시스템즈 멕시코 46 비전검사기 #1' }];
+  const made = toMobileRow({ ...base, dept: 'SW개발1팀', accountCode: '(제)여비교통비', subCode: '국내식비', projectCode: 'ESP2604003', totalAmount: 8200, vatAmount: 745 } as Receipt, erp, projects);
+  expect(made).toMatchObject({ 비용계정: '(제)여비교통비', 비용구분: '제조', 코스트센터: '동원시스템즈 멕시코 46 비전검사기 #1', 카드사용부서: 'SW개발1팀' });
+  const sga = toMobileRow({ ...base, dept: 'P&C팀', accountCode: '(판)복리후생비', subCode: '석식대', projectCode: 'ESP2604003', totalAmount: 18000, vatAmount: 0 } as Receipt, erp, projects);
+  expect(sga).toMatchObject({ 비용계정: '(판)복리후생비', 비용구분: '판관', 코스트센터: 'P&C팀' });
+});
+
+test('휴일여부: 주말과 공휴일(추석·대체공휴일)은 Y', () => {
+  expect(weekday('2026-09-25')).toEqual({ day: '금', holiday: 'Y' });
+  expect(weekday('2026-10-05')).toEqual({ day: '월', holiday: 'Y' });
+  expect(weekday('2026-10-06')).toEqual({ day: '화', holiday: 'N' });
+});

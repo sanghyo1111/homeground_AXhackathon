@@ -1,3 +1,4 @@
+import { formatBizNo } from '../../lib/bizno';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
@@ -14,6 +15,8 @@ export default function MobileReceipt() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [arm, setArm] = useState(false);
+  const [closed, setClosed] = useState<string[]>([]);
+  useEffect(() => { fetch('/api/closed-months').then((x) => (x.ok ? x.json() : [])).then(setClosed).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState(false);
 
@@ -35,6 +38,7 @@ export default function MobileReceipt() {
 
   const acc = accounts.find((a) => a.code === r.accountCode);
   const done = r.review.status === 'confirmed';
+  const locked = !!r.transactionDate && closed.includes(r.transactionDate.slice(0, 7));
   return (
     <div className="m">
       <header className="m-top">
@@ -48,7 +52,7 @@ export default function MobileReceipt() {
           {r.imageFile ? <img className="thumb" src={imageUrl(r.imageFile)} alt="영수증 원본" width={120} height={100} onClick={() => setZoom(true)} /> : <span className="thumb thumb-empty" aria-hidden />}
           <div className="grow">
             <div className="m-merchant">{r.merchantName ?? '거래처 미확인'}</div>
-            <div className="metric">{won(r.totalAmount)}<span className="unit">원</span></div>
+            <div className="metric">{won(r.totalAmount)}<span className="unit">{r.currency && r.currency !== 'KRW' ? ` ${r.currency}` : '원'}</span></div>
             <span className={`badge ${done ? 'badge-success' : 'badge-info'}`}>{done ? '검증 완료' : '검증 대기'}</span>
           </div>
         </div>
@@ -58,7 +62,7 @@ export default function MobileReceipt() {
       <section className="panel">
         <dl className="kv">
           <dt>결제일시</dt><dd className="num">{dot(r.transactionDate)} {r.transactionTime ?? ''}</dd>
-          <dt>사업자번호</dt><dd className="num">{r.businessNumber ?? '—'}</dd>
+          <dt>사업자번호</dt><dd className="num">{r.businessNumber ? formatBizNo(r.businessNumber) : '—'}</dd>
           <dt>승인번호</dt><dd className="num">{r.approvalNumber ?? '—'}</dd>
           <dt>과세 공급가액</dt><dd className="num">{won(r.taxableSupplyAmount)}</dd>
           <dt>면세금액</dt><dd className="num">{won(r.exemptAmount)}</dd>
@@ -72,7 +76,7 @@ export default function MobileReceipt() {
       </section>
 
       <div className="m-bottom sticky">
-        {done ? <p className="muted small center">검증이 끝난 영수증은 수정·삭제할 수 없습니다. 바꿔야 하면 재무팀에 요청해 주세요.</p> : arm ? (
+        {locked ? <p className="muted small center">{r.transactionDate?.slice(0, 7).replace('-', '년 ')}월은 마감되어 수정·삭제할 수 없습니다. 바꿔야 하면 재무팀에 요청해 주세요.</p> : done ? <p className="muted small center">검증이 끝난 영수증은 수정·삭제할 수 없습니다. 바꿔야 하면 재무팀에 요청해 주세요.</p> : arm ? (
           <div className="two">
             <button className="btn btn-secondary" onClick={() => setArm(false)}>취소</button>
             <button className="btn btn-danger" disabled={busy} onClick={remove}>삭제 확인</button>

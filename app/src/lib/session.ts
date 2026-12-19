@@ -13,6 +13,7 @@ export const homeOf = (u: SessionUser) =>
   u.role === 'admin' ? '/admin/audit' : window.matchMedia('(pointer: coarse) and (max-width: 820px)').matches ? '/m' : '/me';
 export async function signOut() {
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+  Object.keys(sessionStorage).filter((k) => k.startsWith('bulk-items')).forEach((k) => sessionStorage.removeItem(k)); // 다른 사람이 같은 브라우저로 로그인해도 안 보이게
   window.location.href = '/';
 }
 

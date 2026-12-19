@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { parseLedgerFile, voucherNoFromName, type LedgerVoucher } from '../../lib/ledger';
 import { VERDICT_LABEL, type AuditResult, type Verdict } from '../../lib/audit';
-import { reasonText, runAudit, scannedReceipts, validReview, type ScanReceipt, type ScanState, type SourceFile, type TxnReview, type Unit } from '../../lib/auditSession';
+import { reasonText, runAudit, scannedReceipts, validReview, type ReceiptFix, type ScanReceipt, type ScanState, type SourceFile, type TxnReview, type Unit } from '../../lib/auditSession';
 import { imageUrl } from '../../lib/api';
 import { dot, kst, won } from '../../lib/money';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
 import { TopNav } from '../../components/TopNav';
+import { AuditEditor } from '../../components/AuditEditor';
+import { EditLog } from '../../components/EditLog';
+import type { LedgerTxn } from '../../lib/ledger';
 
 const ORDER: Record<Verdict, number> = { mismatch: 0, review: 1, match: 2 };
 
@@ -36,15 +39,17 @@ export default function AdminAudit() {
   const [scans, setScans] = useState<Record<string, ScanState>>({});
   const [busy, setBusy] = useState('');
   const [filter, setFilter] = useState<Verdict | 'all'>('all');
-  const [sel, setSel] = useState<string | null>(null);
+  // 결산 준비 현황의 '원본 확인'에서 넘어오면(?txn=거래번호) 그 거래를 바로 연다
+  const [sel, setSel] = useState<string | null>(() => new URLSearchParams(location.search).get('txn'));
   const [reviews, setReviews] = useState<Record<string, TxnReview>>({});
+  const [fixes, setFixes] = useState<Record<string, ReceiptFix>>({});
 
   // 서버에 저장해 둔 전표·영수증을 다시 띄운다 (판독 결과는 서버 캐시라 바로 나온다)
   useEffect(() => {
     fetch('/api/audit/session').then((r) => r.json()).then(({ session, reviews: rv, scans: cached }) => {
       setReviews(rv ?? {});
       if (!session) return;
-      setLedger(session.ledger); setLedgerName(session.ledgerName); setFiles(session.files); setScans(cached ?? {});
+      setLedger(session.ledger); setLedgerName(session.ledgerName); setFiles(session.files); setScans(cached ?? {}); setFixes(session.receiptFixes ?? {});
       const rest = session.files.flatMap((f: SourceFile) => f.units).filter((u: Unit) => !cached?.[u.id]);
       if (rest.length) scanUnits(rest).finally(() => setBusy(''));
     }).catch(() => toast('저장된 검증 자료를 불러오지 못했습니다', 'danger'));
@@ -104,8 +109,27 @@ export default function AdminAudit() {
     finally { setBusy(''); if (filesRef.current) filesRef.current.value = ''; }
   }
 
-  const receipts = useMemo(() => scannedReceipts(files, scans), [files, scans]);
+  const receipts = useMemo(() => scannedReceipts(files, scans, fixes), [files, scans, fixes]);
   const { results, checks } = useMemo(() => runAudit(ledger, files, receipts), [ledger, files, receipts]);
+  // 카드사 일괄 부가세: 결제금액은 같고 공급가액·부가세만 다른 거래를 영수증 값으로 한 번에 고친다(건마다 수정 기록)
+  const cardVatRows = results.filter((r) => r.verdict === 'mismatch' && r.reasons.length === 1 && r.reasons[0] === 'cardVat' && r.txn && r.receipt && !reviews[r.txn.id] && !r.receipt.unreadable.length);
+  async function applyCardVat() {
+    let ok = 0;
+    const errs: string[] = [];
+    for (const [i, r] of cardVatRows.entries()) {
+      setBusy(`영수증 기준으로 고치는 중 ${i + 1}/${cardVatRows.length}`);
+      const { supply, vat, total } = r.receipt!;
+      try {
+        const res = await fetch(`/api/audit/txns/${r.txn!.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ supply, vat, exempt: Math.max(0, (total ?? 0) - supply! - vat!) }) });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error ?? `실패 (${res.status})`);
+        if (j.txn) setLedger((l) => l?.map((v) => ({ ...v, txns: v.txns.map((x) => (x.id === j.txn.id ? j.txn : x)) })) ?? l);
+        ok++;
+      } catch (e) { errs.push(`${r.txn!.id}: ${(e as Error).message}`); }
+    }
+    setBusy('');
+    toast(errs.length ? `${ok}건 반영, ${errs.length}건 실패: ${errs[0]}` : `${ok}건을 영수증 기준으로 고쳤습니다`, errs.length ? 'danger' : undefined);
+  }
 
   const unknownFiles = ledger ? files.filter((f) => !f.voucherNo || !ledger.some((v) => v.voucherNo === f.voucherNo)) : [];
   const count = (v: Verdict | 'all') => (v === 'all' ? results.length : results.filter((r) => r.verdict === v).length);
@@ -117,7 +141,7 @@ export default function AdminAudit() {
   const readingOf = (voucherNo: string) => files.some((f) => f.voucherNo === voucherNo && f.units.some((u) => !scans[u.id] || scans[u.id] === 'pending'));
   const unconfirmed = results.filter((r) => r.txn && !reviewOf(r)).length;
   const reading = Object.values(scans).filter((s) => s === 'pending').length;
-  const cur = results.find((r) => r.id === sel) ?? null;
+  const cur = results.find((r) => r.id === sel || r.txn?.id === sel) ?? null;
   const unitOf = (id?: string) => files.flatMap((f) => f.units).find((u) => u.id === id);
   const failed = Object.values(scans).filter((s) => s === 'error').length;
 
@@ -164,6 +188,12 @@ export default function AdminAudit() {
                 <button key={v} className={filter === v ? 'on' : ''} onClick={() => setFilter(v)}>{v === 'all' ? '전체' : VERDICT_LABEL[v]} {count(v)}</button>
               ))}
             </div>
+            {cardVatRows.length > 0 && (
+              <div className="notice warning mt row between wrap gap">
+                <span>카드사가 부가세를 결제금액의 1/11로 일괄 계산해 영수증과 다른 거래 <b>{cardVatRows.length}건</b>. 실제 영수증 금액 기준으로 고칩니다.</span>
+                <button className="btn btn-primary" disabled={!!busy} onClick={applyCardVat}>영수증 기준으로 {cardVatRows.length}건 반영</button>
+              </div>
+            )}
             <div className={`split mt ${cur ? 'with-detail' : ''}`}>
               <section className="panel table-wrap">
                 <div className="unit muted small">(단위: 원)</div>
@@ -172,7 +202,7 @@ export default function AdminAudit() {
                     <thead><tr><th>판정</th><th>전표행번호</th><th>결제일</th><th>거래처</th><th className="r">전표</th><th className="r">영수증</th><th>사유</th><th>검증</th></tr></thead>
                     <tbody>
                       {shown.map((r) => (
-                        <tr key={r.id} className={r.id === sel ? 'selected' : ''} onClick={() => setSel(r.id)}>
+                        <tr key={r.id} className={r.id === sel || r.txn?.id === sel ? 'selected' : ''} onClick={() => setSel(r.id)}>
                           <td><span className={`badge ${BADGE[r.verdict]}`}>{VERDICT_LABEL[r.verdict]}</span></td>
                           <td className="num">{r.txn ? r.txn.id : '—'}</td>
                           <td className="num">{dot(r.txn?.date ?? r.receipt?.date ?? '')}</td>
@@ -187,7 +217,9 @@ export default function AdminAudit() {
                   </table>
                 )}
               </section>
-              {cur && <Detail key={cur.id} r={cur} unit={unitOf(cur.receipt?.unitId)} rv={reviewOf(cur)} stale={stale(cur)} reading={readingOf(cur.voucherNo)} onReview={(s, m) => review(cur, s, m)} onClose={() => setSel(null)} />}
+              {cur && <Detail key={cur.id} r={cur} unit={unitOf(cur.receipt?.unitId)} rv={reviewOf(cur)} stale={stale(cur)} reading={readingOf(cur.voucherNo)} onReview={(s, m) => review(cur, s, m)} onClose={() => setSel(null)}
+                onTxn={(t: LedgerTxn) => setLedger((l) => l?.map((v) => ({ ...v, txns: v.txns.map((x) => (x.id === t.id ? t : x)) })) ?? l)}
+                onReceipt={(id, fix) => setFixes((m) => ({ ...m, [id]: fix }))} />}
             </div>
           </>
         )}
@@ -196,14 +228,19 @@ export default function AdminAudit() {
   );
 }
 
-function Detail({ r, unit, rv, stale, reading, onReview, onClose }: { r: AuditResult; unit?: Unit; rv?: TxnReview; stale: boolean; reading: boolean; onReview: (s: 'confirmed' | 'pending', memo: string) => void; onClose: () => void }) {
+function Detail({ r, unit, rv, stale, reading, onReview, onClose, onTxn, onReceipt }: { r: AuditResult; unit?: Unit; rv?: TxnReview; stale: boolean; reading: boolean; onReview: (s: 'confirmed' | 'pending', memo: string) => void; onClose: () => void; onTxn: (t: LedgerTxn) => void; onReceipt: (id: string, fix: ReceiptFix) => void }) {
   const [memo, setMemo] = useState(rv?.memo ?? '');
+  const [editing, setEditing] = useState(false);
   return (
     <section className="panel audit-detail">
       <div className="row between"><h2>{r.txn?.id ?? r.receipt?.location}</h2><button className="icon-btn" aria-label="닫기" onClick={onClose}><Icon name="close" /></button></div>
       <div className={`verdict ${TONE[r.verdict]}`}><strong>{VERDICT_LABEL[r.verdict]}</strong><p>{r.summary}</p></div>
       {r.receipt?.autoNote && <p className="notice info">봉투값·면세 자동 분리: {r.receipt.autoNote}</p>}
-      {r.fields.length > 0 && (
+      {(r.txn?.editedBy || r.receipt?.editedBy) && <p className="muted small">재무팀 수정: {[r.txn?.editedBy && `전표(${r.txn.editedBy})`, r.receipt?.editedBy && `영수증 판독값(${r.receipt.editedBy})`].filter(Boolean).join(' · ')}</p>}
+      {(r.txn || r.receipt) && !editing && <div className="row end"><button className="btn btn-secondary" type="button" onClick={() => setEditing(true)}>전표·영수증 값 수정</button></div>}
+      {editing && <AuditEditor r={r} onTxn={onTxn} onReceipt={onReceipt} onClose={() => setEditing(false)} />}
+      <EditLog targets={[...(r.txn ? [`voucher:${r.txn.id}`] : []), ...(r.receipt ? [`scan:${r.receipt.id}`] : [])]} version={String(editing)} />
+      {!editing && r.fields.length > 0 && (
         <table className="grid compare">
           <thead><tr><th>항목</th><th className="r">전표</th><th className="r">영수증</th><th className="r">차이</th></tr></thead>
           <tbody>

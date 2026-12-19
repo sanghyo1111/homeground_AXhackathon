@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
+import { exportErpForm } from '../../lib/excel';
 import { api } from '../../lib/api';
 import { won } from '../../lib/money';
-import { MOBILE_COLUMNS, tally, toMobileRow, type MobileColumn } from '../../lib/monthly';
-import type { Account, Receipt } from '../../lib/types';
+import { MOBILE_COLUMNS, tally, type MobileColumn } from '../../lib/monthly';
+import type { Account, Project, Receipt } from '../../lib/types';
+import { toast } from '../../components/Toast';
 import { Icon } from '../../components/Icon';
 import { TopNav } from '../../components/TopNav';
 
@@ -18,9 +19,20 @@ export default function AdminMonthly() {
   const [rows, setRows] = useState<Receipt[] | null>(null);
   const [error, setError] = useState('');
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [month, setMonth] = useState(thisMonth());
   const [cols, setCols] = useState<MobileColumn[]>(loadCols);
   const [pickCols, setPickCols] = useState(false);
+  const [closed, setClosed] = useState<string[]>([]);
+  useEffect(() => { fetch('/api/closed-months').then((r) => (r.ok ? r.json() : [])).then(setClosed).catch(() => {}); }, []);
+  const isClosed = closed.includes(month);
+  // 월 마감: 마감한 달의 영수증은 사원이 등록·수정·삭제할 수 없다 (서버가 막음)
+  const toggleClose = async () => {
+    const r = await fetch(`/api/closed-months/${month}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ closed: !isClosed }) });
+    if (!r.ok) { toast('마감 처리에 실패했습니다', 'danger'); return; }
+    setClosed(await r.json());
+    toast(isClosed ? `${month} 마감을 해제했습니다` : `${month}을 마감했습니다. 사원은 이 달 영수증을 더 고칠 수 없습니다`);
+  };
 
   useEffect(() => {
     api.receipts().then((r) => {
@@ -30,6 +42,7 @@ export default function AdminMonthly() {
       if (months.length && !months.includes(thisMonth())) setMonth(months.sort().at(-1)!);
     }).catch((e) => setError(e.message));
     api.accounts().then(setAccounts).catch(() => {});
+    api.projects().then(setProjects).catch(() => {});
   }, []);
 
   const list = useMemo(() => (rows ?? []).filter((r) => !r.isOverseas && (r.transactionDate ?? '').startsWith(month))
@@ -43,14 +56,7 @@ export default function AdminMonthly() {
     localStorage.setItem(COLS_KEY, JSON.stringify(next));
   };
 
-  function exportErp() {
-    const data = list.map((r) => { const full = toMobileRow(r, accounts); return Object.fromEntries(cols.map((c) => [c, full[c]])); });
-    const ws = XLSX.utils.json_to_sheet(data, { header: cols });
-    ws['!cols'] = cols.map((c) => ({ wch: Math.max(10, c.length * 2 + 2) }));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, '모바일앱입력목록');
-    XLSX.writeFile(wb, `ERP입력_${month.replace('-', '')}.xlsx`);
-  }
+  const exportErp = () => exportErpForm(list, accounts, projects, `ERP입력_${month.replace('-', '')}.xlsx`, cols);
 
   const table = (title: string, items: ReturnType<typeof tally>) => (
     <section className="panel table-wrap">
@@ -73,6 +79,8 @@ export default function AdminMonthly() {
           <h1>월말 정리</h1>
           <div className="row gap">
             <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="정리할 달" />
+            {isClosed && <span className="badge badge-neutral">마감됨</span>}
+            <button className="btn btn-secondary" onClick={toggleClose}>{isClosed ? '마감 해제' : '이 달 마감'}</button>
             <button className="btn btn-secondary" onClick={() => setPickCols((x) => !x)}>내보낼 열 {cols.length}/{MOBILE_COLUMNS.length}</button>
             <button className="btn btn-primary" disabled={!list.length || !cols.length} onClick={exportErp}><Icon name="download" size={18} />ERP 입력용 엑셀</button>
           </div>

@@ -8,6 +8,8 @@ import { loadQueue, useAdminData } from '../../lib/useAdminData';
 import { ImageViewer } from '../../components/ImageViewer';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
+import { ReceiptErpEditor } from '../../components/ReceiptErpEditor';
+import { EditLog } from '../../components/EditLog';
 import { TopNav } from '../../components/TopNav';
 
 const LEVEL_BADGE = { ok: 'badge-success', warn: 'badge-warning', error: 'badge-danger', info: 'badge-neutral' } as const;
@@ -16,7 +18,9 @@ const LEVEL_LABEL = { ok: '통과', warn: '확인', error: '오류', info: '정�
 export default function AdminDetail() {
   const { id } = useParams();
   const nav = useNavigate();
-  const { rows, loading, accounts, projects, replace } = useAdminData();
+  const { rows, loading, accounts, projects, replace, reload } = useAdminData();
+  const [editing, setEditing] = useState(false);
+  useEffect(() => setEditing(false), [id]); // 다음 영수증으로 넘어가면 수정 모드를 닫는다
   const [memo, setMemo] = useState('');
   const [diffOnly, setDiffOnly] = useState(false);
   const [nts, setNts] = useState<string | null>(null);
@@ -42,6 +46,17 @@ export default function AdminDetail() {
       toast('검증 결과를 저장했습니다');
       const after = queue.slice(idx + 1).find((q) => !confirmedId(q));
       if (after) nav(`/admin/${after}`, { replace: true }); else nav('/admin');
+    } catch (e) { toast((e as Error).message, 'danger'); }
+    finally { setSaving(false); }
+  };
+
+  // 검증 완료를 되돌려 다시 검증 대기로 (사원 수정·재검증이 가능해진다)
+  const unconfirm = async () => {
+    if (!row || saving) return;
+    setSaving(true);
+    try {
+      replace(await api.patchReceipt(row.r.id, { review: { status: 'pending', memo } }));
+      toast('검증을 취소했습니다. 다시 검증 대기 상태입니다');
     } catch (e) { toast((e as Error).message, 'danger'); }
     finally { setSaving(false); }
   };
@@ -91,6 +106,7 @@ export default function AdminDetail() {
           <span className="muted small num">미확인 {pending.length}건 · {idx + 1} / {queue.length}</span>
           <button className="btn btn-secondary" disabled={idx <= 0} onClick={() => go(idx - 1)}>이전</button>
           <button className="btn btn-secondary" disabled={idx >= queue.length - 1} onClick={() => go(idx + 1)}>다음</button>
+          {r.review.status === 'confirmed' && <button className="btn btn-secondary" disabled={saving} onClick={unconfirm}>검증 취소</button>}
           <button className="btn btn-primary" disabled={saving} onClick={confirmAndNext} title="Ctrl+Enter">
             <Icon name="check" size={18} />{pending.filter((p) => p !== r.id).length ? '검증 확인 후 다음' : '검증 확인'}
           </button>
@@ -111,9 +127,12 @@ export default function AdminDetail() {
             <section className="panel">
               <div className="row between">
                 <h2>영수증 · ERP 비교</h2>
-                <div className="tabs"><button className={!diffOnly ? 'on' : ''} onClick={() => setDiffOnly(false)}>전체</button><button className={diffOnly ? 'on' : ''} onClick={() => setDiffOnly(true)}>차이만</button></div>
+                <div className="row gap">
+                  {!editing && r.review.status !== 'confirmed' && <button className="btn btn-secondary" type="button" onClick={() => setEditing(true)}>영수증·전표 값 수정</button>}
+                  <div className="tabs"><button className={!diffOnly ? 'on' : ''} onClick={() => setDiffOnly(false)}>전체</button><button className={diffOnly ? 'on' : ''} onClick={() => setDiffOnly(true)}>차이만</button></div>
+                </div>
               </div>
-              <table className="grid compare">
+              {editing ? <ReceiptErpEditor key={r.id} r={r} v={v} onSaved={reload} onClose={() => setEditing(false)} /> : <table className="grid compare">
                 <thead><tr><th>항목</th><th className="r">영수증</th><th className="r">ERP 전표</th><th className="r">차액</th><th>결과</th></tr></thead>
                 <tbody>
                   {a.rows.filter((x) => !diffOnly || !x.ok).map((x) => (
@@ -121,7 +140,7 @@ export default function AdminDetail() {
                       <td>{x.label}</td>
                       <td className="r num">
                         {x.key === 'businessNumber' && x.receipt !== '—' ? formatBizNo(x.receipt) : x.receipt}
-                        {r.editedFields.includes(x.key) && <span className="badge badge-neutral edited" title={`AI 인식값: ${aiVal(x.key)}`}>수정됨</span>}
+                        {r.editedFields.includes(x.key) && <div className="manual-note"><span className="badge badge-warning">사원 수동 입력</span> <span className="muted small">AI 인식값 {aiVal(x.key)}</span></div>}
                       </td>
                       <td className="r num">{x.key === 'businessNumber' && x.erp !== '—' ? formatBizNo(x.erp) : x.erp}</td>
                       <td className="r num">{x.diff == null ? '—' : x.diff === 0 ? '0' : signed(x.diff)}</td>
@@ -129,7 +148,8 @@ export default function AdminDetail() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table>}
+              {r.editedByAdmin && <p className="muted small">재무팀 수정: {r.editedByAdmin.name} · {r.editedByAdmin.fields.map((k) => a.rows.find((x) => x.key === k)?.label ?? k).join(', ')}</p>}
               {a.match.candidates.length > 1 && <p className="notice warning">{a.match.basis}: {a.match.candidates.map((c) => c.voucherNo).join(', ')}</p>}
             </section>
 
@@ -163,6 +183,7 @@ export default function AdminDetail() {
               <label htmlFor="memo" className="mt">검토 메모</label>
               <input id="memo" className="input" value={memo} onChange={(e) => setMemo(e.target.value)} />
             </section>
+            <EditLog targets={[`receipt:${r.id}`, ...(v ? [`voucher:${v.voucherNo}`] : [])]} version={`${r.updatedAt}-${editing}`} />
           </div>
         </div>
 

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
 import { formatBizNo, isValidBizNo, normalizeBizNo } from '../../lib/bizno';
-import { takeFile } from '../../lib/flow';
+import { takeFile, takePrefill } from '../../lib/flow';
 import { toCompressedDataUrl } from '../../lib/image';
 import { deriveTax, expenseOf, splitTax, sumGap, won } from '../../lib/money';
 import { extractRegion } from '../../lib/region';
@@ -14,6 +14,8 @@ import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
 import { ProjectPicker } from '../../components/ProjectPicker';
 
+// 일괄 업로드 판독값에 없는 칸의 기본값
+const EMPTY_AI = { isOverseas: false, currency: 'KRW', receiptType: '신용카드매출전표', merchantNameKo: null, foreignTax: null, address: null, items: [], suggestedAccountCode: null, suggestedSubCode: null, uncertainFields: [] };
 const EMPTY: ReceiptFields = {
   isOverseas: false, currency: 'KRW', receiptType: '신용카드매출전표', merchantName: null, merchantNameKo: null, businessNumber: null,
   transactionDate: null, transactionTime: null, approvalNumber: null, totalAmount: null, taxableSupplyAmount: null,
@@ -32,6 +34,7 @@ export default function Register() {
   const [img, setImg] = useState<{ imageFile: string; imageHash: string; duplicateOf: string | null } | null>(null);
   const [ai, setAi] = useState<Extracted | null>(null);
   const [f, setF] = useState<ReceiptFields>(EMPTY);
+  const bulkId = useRef<string | null>(null); // 일괄 업로드에서 왔으면 제출 뒤 그 목록으로 돌아간다
   // AI가 읽은 값(봉투·면세 분리 반영). 화면 칸은 비워 두고 사용자가 원본을 보고 직접 입력한 값과 비교한다
   const [expect, setExpect] = useState<Partial<ReceiptFields>>({});
   const [askDiff, setAskDiff] = useState(false);
@@ -72,13 +75,21 @@ export default function Register() {
       }).catch((e) => { setFailMsg((e as Error).message); setPhase('failed'); });
       return;
     }
-    const file = takeFile();
-    if (!file) { nav('/m', { replace: true }); return; }
+    const pre = takePrefill();
+    const file = pre ? null : takeFile();
+    if (!pre && !file) { nav('/m', { replace: true }); return; }
+    if (pre) bulkId.current = pre.bulkId;
     (async () => {
       try {
-        const dataUrl = await toCompressedDataUrl(file);
-        setPreview(dataUrl);
-        const res = await api.extract(dataUrl);
+        let res: Awaited<ReturnType<typeof api.extract>>;
+        if (pre) { // 일괄 업로드에서 이미 읽은 값
+          setPreview(imageUrl(pre.imageFile));
+          res = { imageFile: pre.imageFile, imageHash: pre.imageHash, duplicateOf: null, fields: { ...EMPTY_AI, ...pre.fields } as unknown as typeof res.fields };
+        } else {
+          const dataUrl = await toCompressedDataUrl(file!);
+          setPreview(dataUrl);
+          res = await api.extract(dataUrl);
+        }
         setImg(res);
         setAi(res.fields);
         const base = { ...EMPTY, ...res.fields, exemptAmount: res.fields.exemptAmount ?? (res.fields.isOverseas ? null : 0) };
@@ -224,7 +235,7 @@ export default function Register() {
       });
       try { rememberRecent(purpose, project, attendees); } catch { /* 최근값 저장 실패는 제출과 무관 */ }
       toast('영수증을 제출했습니다');
-      nav('/m');
+      nav(bulkId.current ? '/m/bulk' : '/m');
     } catch (e) {
       toast((e as Error).message, 'danger');
       setSaving(false);
@@ -245,7 +256,7 @@ export default function Register() {
       <header className="m-top" id="f-top">
         <button className="icon-btn" onClick={() => nav(editId ? `/m/receipts/${editId}` : '/m')} aria-label="뒤로"><Icon name="back" /></button>
         <h1 className="m-title">{editId ? '영수증 수정' : '영수증 확인'}</h1>
-        {editId ? <span /> : <button className="link" onClick={() => nav('/m')}>다시 촬영</button>}
+        {editId ? <span /> : <button className="link" onClick={() => nav(bulkId.current ? '/m/bulk' : '/m')}>{bulkId.current ? '목록으로' : '다시 촬영'}</button>}
       </header>
 
       <section className="panel">

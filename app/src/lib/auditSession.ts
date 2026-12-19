@@ -8,6 +8,8 @@ export interface Unit { id: string; label: string; caption: string; image: strin
 export interface SourceFile { name: string; voucherNo: string | null; units: Unit[] }
 export interface ScanReceipt { position: string; merchant: string | null; bizNo: string | null; date: string | null; time: string | null; approvalNo: string | null; total: number | null; taxableSupply: number | null; vat: number | null; exempt: number | null; other: number | null; bagAmount?: number | null; exemptItemsAmount?: number | null; canceled: boolean; unreadable: string[] }
 export type ScanState = { receipts: ScanReceipt[] } | 'pending' | 'error';
+/** 재무팀이 고친 원본 영수증 판독값 (영수증 id = 쪽id#순번) */
+export interface ReceiptFix { date?: string; merchant?: string; bizNo?: string; total?: number; supply?: number; vat?: number; editedBy?: string; editedAt?: string }
 export interface TxnReview { status: 'confirmed'; verdict: Verdict; memo: string; reviewer: string; reviewedAt: string; sig: string }
 
 // 서버 txnSig 와 같은 값. 전표 값이 바뀌면 기존 검증 완료는 무효
@@ -26,7 +28,7 @@ export const validReview = (r: AuditResult, reviews: Record<string, TxnReview>):
   return rv && rv.sig === txnSig(r.txn!) && rv.verdict === r.verdict ? rv : undefined;
 };
 
-export function scannedReceipts(files: SourceFile[], scans: Record<string, ScanState>): ScannedReceipt[] {
+export function scannedReceipts(files: SourceFile[], scans: Record<string, ScanState>, fixes: Record<string, ReceiptFix> = {}): ScannedReceipt[] {
   return files.flatMap((f) => f.units.flatMap((u) => {
     const s = scans[u.id];
     if (!s || typeof s === 'string') return [];
@@ -34,12 +36,19 @@ export function scannedReceipts(files: SourceFile[], scans: Record<string, ScanS
       // 봉투값·면세 상품이 과세에 섞였으면 모바일 등록과 같은 규칙으로 나눠서 대조한다
       const sp = splitTax({ total: r.total, printedVat: r.vat, printedExempt: r.exempt, bag: Math.max(r.other ?? 0, r.bagAmount ?? 0), exemptItems: r.exemptItemsAmount ?? null });
       const fix = sp && 'supply' in sp ? sp : null;
-      return {
+      const man = fixes[`${u.id}#${i}`]; // 재무팀이 고친 값이 있으면 그 값이 우선
+      const base: ScannedReceipt = {
         id: `${u.id}#${i}`, voucherNo: f.voucherNo, fileName: f.name, unitId: u.id,
         location: `${u.label}${s.receipts.length > 1 || r.position !== '전체' ? ` · ${r.position}` : ''}`,
         merchant: r.merchant, bizNo: r.bizNo, date: r.date, time: r.time, approvalNo: r.approvalNo, total: r.total,
         supply: fix ? fix.supply : r.taxableSupply, vat: fix ? fix.vat : r.vat, exempt: fix ? fix.exempt : r.exempt, other: fix ? fix.bag : r.other,
         autoNote: fix?.notes.join(', ') || undefined, unreadable: r.unreadable, canceled: r.canceled,
+      };
+      if (!man) return base;
+      return {
+        ...base, date: man.date ?? base.date, merchant: man.merchant ?? base.merchant, bizNo: man.bizNo ?? base.bizNo,
+        total: man.total ?? base.total, supply: man.supply ?? base.supply, vat: man.vat ?? base.vat,
+        unreadable: base.unreadable.filter((k) => !(k in man)), editedBy: man.editedBy,
       };
     });
   }));
