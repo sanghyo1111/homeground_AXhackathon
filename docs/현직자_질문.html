@@ -22,60 +22,31 @@ td.a { color: #3b4556; font-size: 9.3pt; }
 .last b { font-size: 11.5pt; color: #0b3b8c; }
 .brk { page-break-before: always; }
 </style></head><body>
-<h1>재무팀 현직자에게 확인할 질문</h1>
-<p class="sub">영수증 관리 AI · 2026.12.19 · 위에서부터 순서대로, 시간이 없으면 ①만 물어도 됩니다.</p>
-<div class="box">오른쪽 칸은 <b>왜 묻는지</b>(답을 들으면 앱·발표에 무엇이 바뀌는지)입니다. 답은 칸 아래 빈 줄에 적어 주세요.</div>
-
-<h2>① 최우선 5개 <small>답이 곧 발표의 출발점</small></h2>
+<h1>재무팀 현직자에게 다시 확인할 질문</h1>
+<p class="sub">영수증 관리 AI · 2026.12.19 오후 · 앞서 답해 주신 내용(오차 0원, 봉투·면세 자동 처리, 반복 오류 자동, 권한 구분)은 반영했습니다.</p>
+<div class="box">오른쪽 칸은 <b>왜 묻는지</b>(답을 들으면 무엇이 바뀌는지)입니다. 시간이 없으면 ①만 물어도 됩니다.</div>
+<h2>① 최우선 4개</h2>
 <table class="top"><tr><th>#</th><th>질문</th><th>왜 묻는지</th></tr>
-<tr><td class="n">1</td><td class="q">영수증 검증 업무에서 가장 시간이 오래 걸리는 과정은 무엇인가요?</td><td class="a">그 과정을 시연 첫 장면으로 잡고, 줄어든 시간을 수치로 보여 줌<span class="ans"></span></td></tr>
-<tr><td class="n">2</td><td class="q">영수증과 ERP 전표를 비교할 때 가장 자주 발생하는 불일치는 무엇인가요?</td><td class="a">지금은 부가세·공급가액·날짜·누락을 잡음. 1순위 유형을 목록 맨 위에 정렬<span class="ans"></span></td></tr>
-<tr><td class="n">3</td><td class="q">영수증 누락이나 금액 불일치가 발견되면 현재 어떻게 처리하시나요? (반려, 메일, 직접 수정 등)</td><td class="a">지금은 메모 남기고 '검증 완료'만 있음. 반려·보류 상태가 필요한지 결정<span class="ans"></span></td></tr>
-<tr><td class="n">4</td><td class="q">AI가 검증 결과뿐 아니라 ERP에서 수정할 항목과 권장 금액까지 제시하면 실제로 도움이 될까요?</td><td class="a">이미 '수정 권장' 표시가 있음. 쓸모 있다면 발표의 차별점으로 강조<span class="ans"></span></td></tr>
-<tr><td class="n">5</td><td class="q">저희 서비스를 보셨을 때, 내일부터 실제 업무에 쓰려면 가장 필요한 기능은 무엇인가요?</td><td class="a">남은 시간에 만들 기능 1순위<span class="ans"></span></td></tr>
+<tr><td class="n">1</td><td class="q">ERP 비용 계정이 (제)·(판)·(경)으로 나뉘어 있습니다. 부서별로 정해져 있나요, 사원이 매번 고르나요?</td><td class="a">정해져 있다면 부서로 자동 지정해 선택지를 6개로 줄임 (지금은 18개 중 선택)<span class="ans"></span></td></tr>
+<tr><td class="n">2</td><td class="q">등록 화면을 'AI는 읽기만, 사원이 원본 보고 직접 입력, 다르면 빨간 칸 + 제출 때 확인 팝업'으로 바꿨습니다. 이 방식이 맞나요? 사업자번호·승인번호처럼 틀리기 어려운 칸은 미리 채워도 될까요?</td><td class="a">입력 시간이 늘어남. 미리 채울 칸을 정하면 속도·정확도 균형을 맞춤<span class="ans"></span></td></tr>
+<tr><td class="n">3</td><td class="q">AI 인식과 다르게 제출된 건(팝업에서 '확인했습니다'를 누른 건)을 재무팀이 따로 모아 보길 원하시나요?</td><td class="a">원하면 재무팀 목록에 'AI와 다름' 필터·표시 추가<span class="ans"></span></td></tr>
+<tr><td class="n">4</td><td class="q">실명·카드정보가 있는 실제 자료를 로그인한 사람만 보는 사이트에 올려 두었습니다. 발표·시연 화면에서는 가려야 하나요?</td><td class="a">주최측 가이드는 '공개 시연엔 가리기'. 발표용 가림 모드 필요 여부 결정<span class="ans"></span></td></tr>
 </table>
-
-<h2>② 업무 이해</h2>
+<h2>② 처리 규칙</h2>
 <table><tr><th>#</th><th>질문</th><th>왜 묻는지</th></tr>
-<tr><td class="n">6</td><td class="q">하루 또는 한 달에 검증하는 영수증은 평균 몇 건인가요?</td><td class="a">절감 시간 계산의 기준 (건수 × 건당 시간)<span class="ans"></span></td></tr>
-<tr><td class="n">7</td><td class="q">영수증 한 건을 검증하는 데 평균 얼마나 걸리나요?</td><td class="a">위와 함께 'AI로 월 몇 시간 절감' 수치를 만듦<span class="ans"></span></td></tr>
-<tr><td class="n">8</td><td class="q">검증은 수시로 하시나요, 월말에 일괄로 하시나요?</td><td class="a">일괄이면 전표 검증 화면, 수시면 모바일 등록 직후 검증이 주 화면<span class="ans"></span></td></tr>
-<tr><td class="n">9</td><td class="q">숙련된 직원도 판단하기 어려운 영수증 유형이 있나요?</td><td class="a">그 유형은 AI가 단정하지 않고 '확인 필요'로 보냄<span class="ans"></span></td></tr>
-<tr><td class="n">10</td><td class="q">중복 제출이나 증빙 누락은 얼마나 자주 발생하나요?</td><td class="a">중복 의심·누락 경고를 얼마나 앞에 둘지 결정<span class="ans"></span></td></tr>
+<tr><td class="n">5</td><td class="q">영수증 전체가 면세 용역(병원·약국, 학원, 버스·지하철)이면 비용처리금액은 결제금액 전체가 맞나요?</td><td class="a">지금은 면세 전체 = 부가세 0, 결제금액 전체를 비용으로 처리<span class="ans"></span></td></tr>
+<tr><td class="n">6</td><td class="q">봉투값은 지금 '면세금액' 칸에 넣고 부가세 계산에서 뺍니다. 이게 맞나요, 별도 항목이나 비용 제외인가요?</td><td class="a">ERP 전표 행 구성과 맞추기 위함<span class="ans"></span></td></tr>
+<tr><td class="n">7</td><td class="q">과세·면세가 섞인 영수증에 전체 할인이 있으면 할인을 어디에 배분하나요?</td><td class="a">지금은 이런 영수증은 자동 분리하지 않고 확인 요청만 띄움<span class="ans"></span></td></tr>
+<tr><td class="n">8</td><td class="q">간이과세자·면세사업자 가맹점 영수증은 부가세 공제를 안 하나요? 영수증에 부가세가 찍혀 있어도요?</td><td class="a">국세청 과세유형 조회 결과로 자동 판단 가능<span class="ans"></span></td></tr>
+<tr><td class="n">9</td><td class="q">유류·주차·통행료에 차량번호는 필수인가요? 개인 차량을 쓴 경우는 어떻게 처리하나요?</td><td class="a">지금은 ERP 차량 목록에서 고르는 선택 항목<span class="ans"></span></td></tr>
+<tr><td class="n">10</td><td class="q">프로젝트는 모든 영수증에 필수인가요? 이미 완료된 프로젝트를 골라도 되나요?</td><td class="a">지금은 필수, 완료 프로젝트는 '(완료)' 표시만 함<span class="ans"></span></td></tr>
 </table>
-
-<h2>③ AI 활용·차별화</h2>
+<h2>③ 운영·권한</h2>
 <table><tr><th>#</th><th>질문</th><th>왜 묻는지</th></tr>
-<tr><td class="n">11</td><td class="q">AI가 어떤 정보를 잘못 읽었을 때 업무에 가장 큰 문제가 생기나요?</td><td class="a">그 항목은 AI 값을 그대로 쓰지 않고 사람이 반드시 확인하게 함<span class="ans"></span></td></tr>
-<tr><td class="n">12</td><td class="q">정확도와 처리 속도 중 어느 쪽이 더 중요한가요?</td><td class="a">사내 모델(느림·내부망)과 클라우드 모델 중 기본값 결정<span class="ans"></span></td></tr>
-<tr><td class="n">13</td><td class="q">정상 전표는 한꺼번에 확인하고 예외 건만 집중 검토하는 방식이 편할까요?</td><td class="a">지금은 불일치→확인 필요→일치 순 정렬. '일치 건 일괄 완료' 버튼 추가 여부<span class="ans"></span></td></tr>
-<tr><td class="n">14</td><td class="q">과거 검증 결과로 반복되는 오류를 미리 안내하면 도움이 될까요?</td><td class="a">사원 등록 화면에 '자주 틀리는 항목' 안내를 넣을지<span class="ans"></span></td></tr>
-<tr><td class="n">15</td><td class="q">AI 판정을 믿으려면 화면에 어떤 근거가 보여야 하나요?</td><td class="a">지금은 원본 사진·항목별 비교표·차이 사유를 보여 줌. 부족한 것 확인<span class="ans"></span></td></tr>
+<tr><td class="n">11</td><td class="q">실제 도입 시 로그인은 사번·SSO인가요? 지금은 ERP 조직도에 사번이 없어 이름으로 로그인합니다.</td><td class="a">도입 계획 설명용<span class="ans"></span></td></tr>
+<tr><td class="n">12</td><td class="q">관리자 권한은 재무회계팀 전원인가요? 부서장이 팀원 영수증을 먼저 보는 승인 단계가 있나요?</td><td class="a">지금은 재무회계팀 = 전체 조회, 나머지 = 본인 것만<span class="ans"></span></td></tr>
+<tr><td class="n">13</td><td class="q">검증이 끝난 수정 사항은 ERP에 어떻게 반영하나요? (엑셀 업로드, 직접 수정, API)</td><td class="a">지금은 엑셀 내보내기. API로 쓸 수 있으면 자동 반영 검토<span class="ans"></span></td></tr>
+<tr><td class="n">14</td><td class="q">반려·보완 요청은 사원에게 어떻게 알리나요? (메일, 메신저, 앱 알림)</td><td class="a">알림 연동 범위 결정<span class="ans"></span></td></tr>
 </table>
-
-<h2 class="brk">④ 검증 규칙 확인 <small>답에 따라 판정이 바뀜</small></h2>
-<table><tr><th>#</th><th>질문</th><th>지금 앱의 가정</th></tr>
-<tr><td class="n">16</td><td class="q">1원 차이도 불일치인가요? 공급가액·부가세 단수 차이 허용 범위가 있나요?</td><td class="a">정확히 같아야 일치. 부가세 10% 검산만 ±1원 허용<span class="ans"></span></td></tr>
-<tr><td class="n">17</td><td class="q">간이과세자 등 부가세 표기가 없는 영수증은 공급가액 0원으로 보나요? 불공제 기준은?</td><td class="a">부가세 0원이면 공급가액도 0원. 전표에 부가세대급금 행이 없으면 불공제로 보고 비교 생략<span class="ans"></span></td></tr>
-<tr><td class="n">18</td><td class="q">봉투값·보증금 같은 기타 금액, 할인·포인트 사용분은 어떻게 처리하나요?</td><td class="a">기타는 따로 읽어 공급가액에서 뺌. 비교는 결제금액 기준<span class="ans"></span></td></tr>
-<tr><td class="n">19</td><td class="q">결제일 기준은 승인일·전표일 중 무엇이고, 하루 차이는 허용하나요?</td><td class="a">적요 앞 날짜 우선. 날짜가 다르면 불일치<span class="ans"></span></td></tr>
-<tr><td class="n">20</td><td class="q">거래처명·사업자번호가 다르면 불일치인가요? 휴·폐업 조회까지 필요한가요?</td><td class="a">거래처명은 표기 차이가 많아 판정 제외. 사업자번호는 등록 시 체크섬 필수, 휴·폐업 조회는 버튼으로만<span class="ans"></span></td></tr>
-<tr><td class="n">21</td><td class="q">승인번호 없는 간이·현금영수증, 승인취소·환불 영수증도 등록 대상인가요?</td><td class="a">카드전표만 승인번호 필수. 취소 영수증은 대사에서 제외<span class="ans"></span></td></tr>
-<tr><td class="n">22</td><td class="q">동반인원·프로젝트는 어떤 경비에서 필수인가요? 공통경비는 어떤 프로젝트로 고르나요?</td><td class="a">본인 자동 포함, 사용목적·프로젝트 모두 필수<span class="ans"></span></td></tr>
-<tr><td class="n">23</td><td class="q">원본 사진에 찍힌 카드번호 일부·이름도 가려야 하나요?</td><td class="a">카드번호·소유자는 읽지도 저장하지도 않음. 원본 사진은 그대로 보관<span class="ans"></span></td></tr>
-</table>
-
-<h2>⑤ 운영진·IT 확인 <small>현직자 대신 운영진에게 물어도 됨</small></h2>
-<table><tr><th>#</th><th>질문</th><th>왜 묻는지</th></tr>
-<tr><td class="n">24</td><td class="q">사내 LLM(qwen3.5)은 기본 모델 그대로인가요, 따로 튜닝·시스템 프롬프트·양자화 설정이 있나요?</td><td class="a">Kaggle에서 같은 모델로 정확도·속도를 미리 재 보려는데, 조건이 같아야 결과를 믿을 수 있음<span class="ans"></span></td></tr>
-<tr><td class="n">25</td><td class="q">발표·공개 시연에서 실제 자료 대신 가상 데이터를 넣어도 되나요? 실제 자료는 어디까지 보여도 되나요?</td><td class="a">공개 주소는 가상 전표·합성 영수증만 씀. 실제 자료는 노트북에서만 시연<span class="ans"></span></td></tr>
-<tr><td class="n">26</td><td class="q">제출할 배포 서버(로그인 있음, 팀 서버)에 주최측 실제 자료를 올려 심사용으로 시연해도 되나요? 안 되면 노트북 시연으로 충분한가요?</td><td class="a">가이드상 외부 링크에는 실제 자료를 올리지 않는 것으로 해석해, 지금은 공개 주소는 가상 데이터·실제 자료는 노트북 시연으로 나눔<span class="ans"></span></td></tr>
-<tr><td class="n">27</td><td class="q">사용목적(계정·세부계정)과 프로젝트 코드표 실물이 있나요? 받을 수 있나요?</td><td class="a">지금은 앱 시연용 가상 예시(7개 계정, 5개 프로젝트). 실물을 받으면 기준정보 화면에서 바로 교체<span class="ans"></span></td></tr>
-<tr><td class="n">28</td><td class="q">앱 이름을 따로 붙이는 게 좋을까요? 인스케이프만의 캐릭터나 브랜드 가이드가 있나요?</td><td class="a">있으면 화면·발표에 맞춤. 없으면 지금처럼 'enscape 영수증 관리'로 둠<span class="ans"></span></td></tr>
-</table>
-
-<div class="last"><b>마지막 질문</b><br>
-"기존 업무에서 딱 한 가지를 없앨 수 있다면 어떤 작업을 없애고 싶으신가요?"<br>
-<span style="color:#5b6577;font-size:9.4pt">이 답을 발표 첫 문장과 시연 흐름에 그대로 쓰면, 현직자의 요구에서 출발한 차별점이 됩니다.</span>
-<span class="ans" style="height:30px"></span></div>
+<div class="last"><b>마지막 질문</b><br>발표 시연에서 꼭 보고 싶은 장면이 있다면 무엇인가요?<span class="ans"></span></div>
 </body></html>
