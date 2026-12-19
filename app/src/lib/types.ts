@@ -72,5 +72,5 @@ export interface Voucher {
 
 export interface Employee { id: string; name: string; dept: string; position: string }
 export interface SessionUser extends Employee { role: 'admin' | 'employee' }
-export interface Project { code: string; name: string }
+export interface Project { code: string; name: string; done?: boolean }
 export interface Account { code: string; name: string; subs: { code: string; name: string }[] }
