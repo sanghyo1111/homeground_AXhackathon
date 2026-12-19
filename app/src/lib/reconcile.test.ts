@@ -1,0 +1,84 @@
+import { expect, test } from 'vitest';
+import { analyze, findVoucher } from './reconcile';
+import { extractRegion } from './region';
+import { deriveTax, expenseOf, sumGap, vatGap } from './money';
+import type { Receipt, Voucher } from './types';
+
+const base: Receipt = {
+  id: 'R1', createdAt: '', employeeId: 'E1', employeeName: '', dept: '', imageFile: '', imageHash: 'h1',
+  isOverseas: false, currency: 'KRW', receiptType: '신용카드매출전표', merchantName: '(주)한우마을 판교점', merchantNameKo: null,
+  businessNumber: '2208162517', transactionDate: '2026-12-15', transactionTime: null, approvalNumber: '30018542', cardLast4: null,
+  totalAmount: 132000, taxableSupplyAmount: 120000, exemptAmount: 0, vatAmount: 12000, foreignTax: null, address: '경기도 성남시 분당구 판교역로 1',
+  items: [], expenseAmount: 120000, region: '성남시', attendees: [], accountCode: '', subCode: '', projectCode: '', ai: null, editedFields: [],
+  review: { status: 'pending' },
+};
+const v: Voucher = { voucherNo: 'V1', transactionDate: '2026-12-15', approvalNumber: '30018542', businessNumber: '220-81-62517', merchantName: '한우마을 판교점',
+  totalAmount: 132000, taxableSupplyAmount: 120000, exemptAmount: 0, vatAmount: 12000, expenseAmount: 120000 };
+
+test('모든 값이 같으면 정상', () => expect(analyze(base, [v], [base]).status).toBe('ok'));
+
+test('금액이 달라도 승인번호로 전표를 찾고 불일치로 표시', () => {
+  const a = analyze(base, [{ ...v, totalAmount: 135000, vatAmount: 15000 }], [base]);
+  expect(a.match.voucher?.voucherNo).toBe('V1');
+  expect(a.status).toBe('mismatch');
+  expect(a.gap).toBe(3000);
+});
+
+test('엑셀에서 앞자리 0이 빠진 승인번호도 매칭', () => {
+  const r = { ...base, approvalNumber: '00982311' };
+  expect(findVoucher(r, [{ ...v, approvalNumber: '982311' }]).basis).toBe('승인번호·결제일·사업자번호 일치');
+  expect(findVoucher(r, [{ ...v, approvalNumber: '11111111', totalAmount: 1 }]).voucher).toBeNull();
+});
+
+test('전표 없음, 중복 의심', () => {
+  expect(analyze(base, [], [base]).status).toBe('noErp');
+  expect(analyze(base, [v], [base, { ...base, id: 'R2' }]).status).toBe('duplicate');
+});
+
+test('같은 승인번호 전표가 여러 건이면 확인 필요', () => {
+  expect(analyze(base, [v, { ...v, voucherNo: 'V2', businessNumber: '1248100998' }, { ...v, voucherNo: 'V3', businessNumber: '1248100998' }], [base]).match.voucher?.voucherNo).toBe('V1');
+  const r = { ...base, businessNumber: null };
+  expect(analyze(r, [v, { ...v, voucherNo: 'V2' }], [r]).status).toBe('review');
+});
+
+test('금액 검산, 부가세, 비용처리금액', () => {
+  expect(sumGap({ totalAmount: 65000, taxableSupplyAmount: 50000, exemptAmount: 10000, vatAmount: 5000 })).toBe(0);
+  expect(sumGap({ totalAmount: 58000, taxableSupplyAmount: 50000, exemptAmount: 0, vatAmount: 5000 })).toBe(3000);
+  expect(vatGap({ taxableSupplyAmount: 52727, vatAmount: 5273 })).toBe(0);
+  expect(expenseOf({ isOverseas: false, totalAmount: 65000, vatAmount: 5000 })).toBe(60000);
+  expect(expenseOf({ isOverseas: true, totalAmount: 120, vatAmount: null })).toBe(120);
+  expect(deriveTax({ ...base, taxableSupplyAmount: null, vatAmount: null, totalAmount: 58000 })).toEqual({ taxableSupplyAmount: 52727, vatAmount: 5273 });
+});
+
+test('시 단위 지역 추출', () => {
+  expect(extractRegion('서울 강남구 역삼동')).toBe('서울특별시');
+  expect(extractRegion('경기도 수원시 영통구')).toBe('수원시');
+  expect(extractRegion('제주특별자치도 서귀포시 중문')).toBe('서귀포시');
+  expect(extractRegion('(06236) 부산광역시 해운대구')).toBe('부산광역시');
+  expect(extractRegion('경기도 양평군 양평읍')).toBe('양평군');
+  expect(extractRegion(null)).toBeNull();
+});
+
+test('승인번호가 서로 다르면 금액이 같아도 매칭하지 않음', () => {
+  expect(findVoucher({ ...base, approvalNumber: '11111111' }, [v]).voucher).toBeNull();
+  expect(findVoucher({ ...base, approvalNumber: null }, [v]).basis).toContain('승인번호 없음');
+});
+
+test('부가세율 이상은 확인 필요, 해외는 외화-원화 차액 없음', () => {
+  const r = { ...base, taxableSupplyAmount: 100000, vatAmount: 32000 };
+  expect(analyze(r, [{ ...v, taxableSupplyAmount: 100000, vatAmount: 32000, expenseAmount: 100000 }], [r]).status).toBe('review');
+  const o = { ...base, isOverseas: true, currency: 'USD', totalAmount: 100, vatAmount: null, taxableSupplyAmount: null };
+  expect(analyze(o, [{ ...v, totalAmount: 140000 }], [o]).gap).toBeNull();
+});
+
+test('누락된 값만 역산, 경기 광주시 구분', () => {
+  expect(deriveTax({ ...base, totalAmount: 11000, exemptAmount: 0, taxableSupplyAmount: 9000, vatAmount: null })).toEqual({ taxableSupplyAmount: 9000, vatAmount: 2000 });
+  expect(extractRegion('광주시 경안동')).toBe('광주시');
+  expect(extractRegion('광주 북구 용봉동')).toBe('광주광역시');
+});
+
+test('역산 음수면 자동 채움 안 함, 해외 매칭은 확인 필요', () => {
+  expect(deriveTax({ ...base, totalAmount: 10000, exemptAmount: 0, taxableSupplyAmount: 11000, vatAmount: null })).toBeNull();
+  const o = { ...base, isOverseas: true, currency: 'USD', totalAmount: 100, vatAmount: null, taxableSupplyAmount: null };
+  expect(analyze(o, [{ ...v, totalAmount: 140000 }], [o]).status).toBe('review');
+});

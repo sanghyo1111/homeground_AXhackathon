@@ -1,0 +1,80 @@
+// Claude 비전으로 영수증 필드 구조화 추출. 키는 서버에서만 사용한다(ANTHROPIC_API_KEY).
+import Anthropic from '@anthropic-ai/sdk';
+import { z } from 'zod';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+
+const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
+const client = new Anthropic();
+
+const num = z.number().nullable();
+const str = z.string().nullable();
+const ReceiptSchema = z.object({
+  isOverseas: z.boolean(),
+  currency: z.string(),
+  receiptType: z.enum(['신용카드매출전표', '현금영수증', '세금계산서', '간이영수증', '해외영수증', '기타']),
+  merchantName: str,
+  merchantNameKo: str,
+  businessNumber: str,
+  transactionDate: str,
+  transactionTime: str,
+  approvalNumber: str,
+  cardLast4: str,
+  totalAmount: num,
+  taxableSupplyAmount: num,
+  exemptAmount: num,
+  vatAmount: num,
+  foreignTax: num,
+  address: str,
+  items: z.array(z.object({ name: z.string(), nameKo: str, amount: num })),
+  suggestedAccountCode: str,
+  suggestedSubCode: str,
+  uncertainFields: z.array(z.string()),
+});
+export type ExtractedReceipt = z.infer<typeof ReceiptSchema>;
+
+const SYSTEM = `영수증 이미지에서 인쇄된 값만 읽어 지정된 JSON으로 반환한다.
+- 읽을 수 없거나 영수증에 없는 값은 null. 추측해서 채우지 않는다. 사업자번호·승인번호는 절대 지어내지 않는다.
+- businessNumber: 판매자(가맹점) 사업자등록번호 숫자 10자리, 하이픈 없이.
+- transactionDate: YYYY-MM-DD. transactionTime: HH:mm.
+- approvalNumber: 승인번호 원문 그대로(앞자리 0 유지).
+- 금액은 숫자만. totalAmount=최종 결제금액. taxableSupplyAmount=과세물품 공급가액(부가세 제외). exemptAmount=면세물품가액(없다고 명시되면 0). vatAmount=부가세.
+- 공급가액/부가세가 영수증에 따로 인쇄되지 않았으면 null로 둔다(계산하지 않는다).
+- 해외 영수증: isOverseas=true, currency=통화코드(USD 등), 금액은 현지 통화 그대로, 현지 세금은 foreignTax, vatAmount=null, merchantNameKo와 items[].nameKo에 자연스러운 한국어 번역.
+- 국내 영수증: currency=KRW, merchantNameKo=null, items[].nameKo=null.
+- address: 가맹점 주소 원문.
+- suggestedAccountCode/suggestedSubCode: 사용자 메시지의 계정과목 목록에서 업종·품목에 맞는 코드. 판단이 어려우면 null.
+- uncertainFields: 흐리거나 잘렸거나 애매해서 사람이 꼭 확인해야 하는 필드 이름 목록.`;
+
+type Mime = 'image/jpeg' | 'image/png' | 'image/webp';
+
+export async function extractReceipt(base64: string, mime: Mime, accounts: unknown): Promise<ExtractedReceipt> {
+  try {
+    const res = await client.messages.parse({
+      model: MODEL,
+      max_tokens: 4000,
+      output_config: { effort: 'low', format: zodOutputFormat(ReceiptSchema) },
+      system: SYSTEM,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mime, data: base64 } },
+          { type: 'text', text: `계정과목 목록: ${JSON.stringify(accounts)}` },
+        ],
+      }],
+    });
+    if (res.stop_reason === 'refusal' || !res.parsed_output) {
+      throw Object.assign(new Error('영수증을 읽지 못했습니다. 다시 촬영하거나 직접 입력해 주세요.'), { status: 502 });
+    }
+    return res.parsed_output;
+  } catch (e) {
+    if ((e as any).status === 502) throw e;
+    if (e instanceof Anthropic.AuthenticationError) {
+      throw Object.assign(new Error('AI 인식 키가 설정되지 않았습니다. 직접 입력해 주세요.'), { status: 503 });
+    }
+    if (e instanceof Anthropic.RateLimitError) {
+      throw Object.assign(new Error('요청이 몰려 인식이 지연됩니다. 잠시 후 다시 시도해 주세요.'), { status: 429 });
+    }
+    console.error('claude extract error', e);
+    throw Object.assign(new Error('영수증을 읽지 못했습니다. 다시 촬영하거나 직접 입력해 주세요.'), { status: 502 });
+  }
+}

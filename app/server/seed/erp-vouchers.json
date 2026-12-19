@@ -1,0 +1,58 @@
+[
+  {
+    "voucherNo": "2026-12-000412",
+    "transactionDate": "2026-12-15",
+    "approvalNumber": "30018542",
+    "businessNumber": "2208162517",
+    "merchantName": "(주)한우마을 판교점",
+    "totalAmount": 132000,
+    "taxableSupplyAmount": 120000,
+    "exemptAmount": 0,
+    "vatAmount": 12000,
+    "expenseAmount": 120000,
+    "accountCode": "81300",
+    "employeeId": "E1004"
+  },
+  {
+    "voucherNo": "2026-12-000418",
+    "transactionDate": "2026-12-16",
+    "approvalNumber": "71200394",
+    "businessNumber": "1248100998",
+    "merchantName": "오피스디포 강남점",
+    "totalAmount": 58000,
+    "taxableSupplyAmount": 52727,
+    "exemptAmount": 0,
+    "vatAmount": 5273,
+    "expenseAmount": 52727,
+    "accountCode": "83000",
+    "employeeId": "E1002"
+  },
+  {
+    "voucherNo": "2026-12-000425",
+    "transactionDate": "2026-12-17",
+    "approvalNumber": "00982311",
+    "businessNumber": "2208162517",
+    "merchantName": "이마트 성수점",
+    "totalAmount": 65000,
+    "taxableSupplyAmount": 50000,
+    "exemptAmount": 10000,
+    "vatAmount": 5000,
+    "expenseAmount": 60000,
+    "accountCode": "81100",
+    "employeeId": "E1003"
+  },
+  {
+    "voucherNo": "2026-12-000431",
+    "transactionDate": "2026-12-18",
+    "approvalNumber": "451207",
+    "businessNumber": "2111234560",
+    "merchantName": "김밥천국 역삼점",
+    "totalAmount": 23000,
+    "taxableSupplyAmount": 20909,
+    "exemptAmount": 0,
+    "vatAmount": 2091,
+    "expenseAmount": 20909,
+    "accountCode": "81100",
+    "employeeId": "E1005"
+  }
+]

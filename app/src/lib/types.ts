@@ -1,0 +1,73 @@
+export type Attendee =
+  | { type: 'employee'; id: string; name: string; dept: string; self?: boolean }
+  | { type: 'external'; name: string; org: string };
+
+export interface ExtractedItem { name: string; nameKo: string | null; amount: number | null }
+
+export interface ReceiptFields {
+  isOverseas: boolean;
+  currency: string;
+  receiptType: string;
+  merchantName: string | null;
+  merchantNameKo: string | null;
+  businessNumber: string | null;
+  transactionDate: string | null;
+  transactionTime: string | null;
+  approvalNumber: string | null;
+  cardLast4: string | null;
+  totalAmount: number | null;
+  taxableSupplyAmount: number | null;
+  exemptAmount: number | null;
+  vatAmount: number | null;
+  foreignTax: number | null;
+  address: string | null;
+  items: ExtractedItem[];
+}
+
+export interface Extracted extends ReceiptFields {
+  suggestedAccountCode: string | null;
+  suggestedSubCode: string | null;
+  uncertainFields: string[];
+}
+
+export interface Review { status: 'pending' | 'confirmed'; reviewer?: string; reviewedAt?: string; memo?: string; voucherSig?: string }
+
+export interface Receipt extends ReceiptFields {
+  id: string;
+  createdAt: string;
+  employeeId: string;
+  employeeName: string;
+  dept: string;
+  imageFile: string;
+  imageHash: string;
+  expenseAmount: number | null;
+  region: string | null;
+  attendees: Attendee[];
+  accountCode: string;
+  subCode: string;
+  projectCode: string;
+  ai: Extracted | null;
+  editedFields: string[];
+  elapsedMs?: number;
+  tapCount?: number;
+  review: Review;
+}
+
+export interface Voucher {
+  voucherNo: string;
+  transactionDate: string;
+  approvalNumber: string;
+  businessNumber: string;
+  merchantName: string;
+  totalAmount: number;
+  taxableSupplyAmount: number;
+  exemptAmount: number;
+  vatAmount: number;
+  expenseAmount: number;
+  accountCode?: string;
+  employeeId?: string;
+}
+
+export interface Employee { id: string; name: string; dept: string; position: string }
+export interface Project { code: string; name: string }
+export interface Account { code: string; name: string; subs: { code: string; name: string }[] }
