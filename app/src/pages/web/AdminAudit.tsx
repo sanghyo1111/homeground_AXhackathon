@@ -73,7 +73,13 @@ export default function AdminAudit() {
 
   async function loadLedger(f?: File) {
     if (!f) return;
-    try { const v = await parseLedgerFile(f); setLedger(v); setLedgerName(f.name); saveSession(v, f.name, files); toast(`전표 ${v.length}건, 거래 ${v.reduce((s, x) => s + x.txns.length, 0)}건을 불러왔습니다`); }
+    try {
+      const v = await parseLedgerFile(f);
+      // 새 전표에 없는 전표번호의 예전 원본 파일은 목록에서 뺀다(이전 검증의 파일이 경고로 남지 않게)
+      const kept = files.filter((x) => x.voucherNo && v.some((vv) => vv.voucherNo === x.voucherNo));
+      setLedger(v); setLedgerName(f.name); setFiles(kept); saveSession(v, f.name, kept);
+      toast(`전표 ${v.length}건, 거래 ${v.reduce((s, x) => s + x.txns.length, 0)}건을 불러왔습니다`);
+    }
     catch (e) { toast((e as Error).message, 'danger'); }
     finally { if (ledgerRef.current) ledgerRef.current.value = ''; }
   }
