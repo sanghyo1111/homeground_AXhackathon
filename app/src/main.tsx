@@ -13,6 +13,7 @@ import AdminErp from './pages/web/AdminErp';
 import AdminMonthly from './pages/web/AdminMonthly';
 import AdminAudit from './pages/web/AdminAudit';
 import MobileHome from './pages/m/MobileHome';
+import { MobileBulk } from './pages/m/MobileBulk';
 import Register from './pages/m/Register';
 import MobileReceipt from './pages/m/MobileReceipt';
 import AdminMaster from './pages/web/AdminMaster';
@@ -37,6 +38,7 @@ createRoot(document.getElementById('root')!).render(
         <Route path="*" element={<Navigate to="/" replace />} />
         <Route path="/m" element={<MobileHome />} />
         <Route path="/m/register" element={<Register />} />
+        <Route path="/m/bulk" element={<MobileBulk />} />
         <Route path="/m/receipts/:id" element={<MobileReceipt />} />
         <Route path="/m/receipts/:id/edit" element={<Register />} />
         <Route path="/admin/master" element={<Admin><AdminMaster /></Admin>} />

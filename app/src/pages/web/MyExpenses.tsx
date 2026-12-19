@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
-import { exportReceipts, rangeFilename } from '../../lib/excel';
+import { exportErpForm, exportReceipts, rangeFilename } from '../../lib/excel';
 import { dot, expenseOf, won } from '../../lib/money';
 import { getUser } from '../../lib/session';
 import type { Account, Project, Receipt } from '../../lib/types';
@@ -9,8 +9,7 @@ import { Icon } from '../../components/Icon';
 import { TopNav } from '../../components/TopNav';
 import { toast } from '../../components/Toast';
 
-interface LedgerLine { id: string; voucherNo: string; date: string | null; merchant: string; account: string; subAccount: string; memo: string; total: number; vat: number; review: { verdict: 'match' | 'mismatch' | 'review'; memo: string; reviewer: string; reviewedAt: string } | null }
-const VERDICT: Record<string, [string, string]> = { match: ['일치', 'badge-success'], mismatch: ['불일치', 'badge-danger'], review: ['확인 필요', 'badge-warning'] };
+interface LedgerLine { id: string; voucherNo: string; date: string | null; merchant: string; account: string; subAccount: string; memo: string; total: number; vat: number; review: { reviewer: string; reviewedAt: string } | null }
 
 /** ERP 전표 중 내가 작성한 법인카드 거래와 재무팀 검증 결과 */
 function LedgerSection() {
@@ -19,21 +18,21 @@ function LedgerSection() {
   if (!lines?.length) return null;
   const done = lines.filter((l) => l.review).length;
   return (
-    <section className="panel table-wrap mt">
-      <div className="row between"><h2>재무팀 전표 검증 결과</h2><span className="muted small">검증 완료 {done} / {lines.length}건 (단위: 원)</span></div>
+    <section className="panel mt ledger-panel">
+      <div className="row between wrap gap"><h2>재무팀 전표 검증 결과</h2><span className="muted small">검증 완료 {done} / {lines.length}건 (단위: 원)</span></div>
       <p className="muted small">내가 기표한 ERP 전표의 법인카드 거래를 재무팀이 원본 증빙과 대조한 결과입니다. 앱으로 등록한 영수증 목록과는 별개입니다.</p>
-      <table className="grid">
+      <div className="table-wrap"><table className="grid">
         <thead><tr><th>전표번호</th><th>결제일</th><th>거래처</th><th>계정</th><th className="r">결제금액</th><th>재무팀 검증</th></tr></thead>
         <tbody>
           {lines.map((l) => (
             <tr key={l.id}>
               <td className="num">{l.voucherNo}</td><td className="num">{dot(l.date ?? '')}</td><td>{l.merchant}</td><td className="small">{l.account}{l.subAccount ? ` · ${l.subAccount}` : ''}</td>
               <td className="r">{won(l.total)}</td>
-              <td>{l.review ? <><span className={`badge ${VERDICT[l.review.verdict][1]}`}>검증 완료 · {VERDICT[l.review.verdict][0]}</span><div className="muted small">{l.review.reviewer}{l.review.memo ? ` · ${l.review.memo}` : ''}</div></> : <span className="muted small">검증 대기</span>}</td>
+              <td>{l.review ? <><span className="badge badge-success">검증 완료</span><div className="muted small">{l.review.reviewer}</div></> : <span className="muted small">검증 대기</span>}</td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }
@@ -85,9 +84,16 @@ export default function MyExpenses() {
       <main className="content">
         <div className="title-row">
           <h1>내 사용내역</h1>
+          <div className="row gap">
+          <button className="btn btn-secondary" onClick={() => nav('/m/bulk')} title="사진·PDF·PPT 여러 개를 한 번에"><Icon name="upload" size={18} />영수증 여러 장 올리기</button>
           <button className="btn btn-secondary" disabled={!list.length} onClick={() => exportReceipts(list, accounts, projects, rangeFilename('사용내역', list.map((r) => r.transactionDate)))}>
             <Icon name="download" size={18} />엑셀 다운로드
           </button>
+          <button className="btn btn-primary" disabled={!krw.length} title="주최측 모바일앱입력목록 양식(26열)"
+            onClick={() => exportErpForm(krw, accounts, projects, rangeFilename('ERP입력', krw.map((r) => r.transactionDate)))}>
+            <Icon name="download" size={18} />ERP 입력용 엑셀
+          </button>
+          </div>
         </div>
         <section className="panel filters">
           <div><label>결제기간</label><div className="row gap"><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><span className="muted">~</span><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div></div>

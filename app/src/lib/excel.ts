@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { expenseOf } from './money';
 import type { Account, Project, Receipt, Voucher } from './types';
+import { erpRows, MOBILE_COLUMNS, type MobileColumn } from './monthly';
 
 const ymd = (d: string) => d.replaceAll('-', '');
 
@@ -111,4 +112,13 @@ export async function parseVoucherExcel(file: File): Promise<{ vouchers: Voucher
   });
   if (!vouchers.length) throw new Error('읽을 수 있는 전표 행이 없습니다');
   return { vouchers, skipped };
+}
+
+/** 주최측 '모바일앱입력목록' 양식 그대로(ERP 입력용) 엑셀 받기. 관리자 월말 정리·사원 앱/웹이 같이 쓴다 */
+export function exportErpForm(list: Receipt[], accounts: Account[], projects: Project[], filename: string, cols: readonly MobileColumn[] = MOBILE_COLUMNS) {
+  const ws = XLSX.utils.json_to_sheet(erpRows(list, accounts, projects, cols), { header: [...cols] });
+  ws['!cols'] = cols.map((c) => ({ wch: Math.max(10, c.length * 2 + 2) }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '모바일앱입력목록');
+  XLSX.writeFile(wb, filename);
 }

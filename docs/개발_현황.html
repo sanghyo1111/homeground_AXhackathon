@@ -16,12 +16,48 @@ code { font-family: Consolas, monospace; font-size: 8.6pt; background: #f3f5f9; 
 .box { background: #f6f8fb; border: 1px solid #d5dbe5; padding: 6px 9px; margin: 6px 0; }
 .warn { background: #fff6e8; border: 1px solid #f0c27a; padding: 6px 9px; margin: 6px 0; }
 ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
+.muted { color: #5b6577; }
 </style></head><body>
 <h1>영수증 관리 AI 솔루션 개발 현황</h1>
-<p class="sub">인스케이프 AX 해커톤 세션 1 · 2026.12.19 15시 기준 · 저장소 main 브랜치(PR #4~#14 병합)</p>
+<p class="sub">인스케이프 AX 해커톤 세션 1 · 2026.12.19 14시 30분 기준 · 저장소 main 브랜치(PR #4~#14 병합)</p>
 
 <div class="box"><b>접속</b> https://enscape-receipt.tail55926a.ts.net (휴대폰은 자동으로 <code>/m</code> 모바일 화면) · <b>로그인</b> 이름 + 비밀번호 (사원: <code>APP_PASSWORD</code>, 재무회계팀: <code>ADMIN_PASSWORD</code> — 값은 <code>app/.env</code>와 서버 <code>.env</code>에만 있음)<br>
 <b>구성</b> React 19 + Vite(화면) · Node HTTP 서버(<code>app/server</code>) · JSON 파일 저장(<code>server/data</code>) · AI: Claude Opus 5.5(기본) / 사내 qwen3.5:27b(<code>LOCAL_LLM</code> 설정 시)</div>
+
+<h2>0. 화면별 기능 (사원 · 관리자 / 앱 · 웹)</h2>
+<p class="muted">같은 주소 하나로 동작합니다. 로그인한 사람의 부서로 권한이 정해지고(재무회계팀 = 관리자), 휴대폰은 앱 화면(<code>/m</code>), PC는 웹 화면으로 들어갑니다.</p>
+<h3>사원 · 모바일 앱 (<code>/m</code>)</h3>
+<table><tr><th style="width:22%">기능</th><th>내용</th><th style="width:24%">화면 / 파일</th></tr>
+<tr><td>영수증 촬영·앨범 선택</td><td>사진 압축 업로드, 같은 사진 재등록 경고</td><td><code>MobileHome.tsx</code></td></tr>
+<tr><td>AI 인식 + 직접 확인 입력</td><td>거래처·결제일자·사업자번호·승인번호·금액 칸마다 후보 2개(AI값+흔한 실수값). <b>맞는 값을 고르면 후보가 사라짐</b>. AI와 다른 값은 빨간 칸 + 확인 팝업</td><td><code>Register.tsx</code></td></tr>
+<tr><td>봉투·면세 자동 분리</td><td>품목별 과세/면세/봉투 판별 → 공급가·부가세 재계산, 합계 0원 오차만 통과</td><td><code>lib/money.ts</code></td></tr>
+<tr><td>동반인원</td><td>사내(조직도 검색)·외부 인원, 최근 함께한 인원. <b>검색칸을 화면 위에 고정</b>해 키보드가 올라와도 결과가 보임</td><td><code>AttendeeSheet.tsx</code></td></tr>
+<tr><td>사용목적·프로젝트·차량</td><td>AI 추천·최근 사용 계정, 프로젝트 목록(최신순·종류 필터·완료 숨김·ERP 검색), 차량 관련 계정이면 차량 선택</td><td><code>ProjectPicker.tsx</code></td></tr>
+<tr><td>여러 장 한번에 올리기</td><td>'여러 장·PDF' → 사진 여러 장·PDF·PPT를 한 번에. 서버가 낱장으로 나눠 영수증마다 읽고 목록으로 보여 줌. <b>같은 승인번호·같은 거래처는 한 줄로 합산</b>, 거래처가 다르면 별도 건, 같은 금액 사본(카드전표+상세 영수증)은 한 번만. 항목을 누르면 읽은 값이 채워진 등록 화면, 이미 등록한 건은 '등록됨'</td><td><code>pages/m/MobileBulk.tsx</code>, <code>lib/bulk.ts</code>, <code>POST /api/bulk/files·scan</code></td></tr>
+<tr><td>제출</td><td>확인 체크 + 제출 버튼 하단 고정. <b>빠진 칸이 있으면 그 칸으로 이동</b>해 안내</td><td><code>Register.tsx</code></td></tr>
+<tr><td>월말 정리 · ERP 입력용 엑셀</td><td>달을 고르면 내 건수·결제금액·비용처리금액·부가세 합계, 주최측 양식 26열 엑셀 받기</td><td><code>MobileHome.tsx</code>, <code>lib/excel.ts</code>(exportErpForm)</td></tr>
+<tr><td>내 영수증 목록·상세·수정·삭제</td><td>사진 썸네일, 검증 전만 수정·삭제, 검증 완료 여부만 표시(일치·불일치 판정은 재무팀만). <b>재무팀이 마감한 달은 수정·삭제 잠금</b></td><td><code>MobileHome.tsx</code>, <code>MobileReceipt.tsx</code></td></tr>
+</table>
+<h3>사원 · 웹 (<code>/me</code>)</h3>
+<table><tr><th style="width:22%">기능</th><th>내용</th><th style="width:24%">화면 / 파일</th></tr>
+<tr><td>내 사용내역</td><td>기간·프로젝트·검색 조회, 건수·결제금액·비용처리금액 합계, 상세(원본 사진), 수정·삭제, 엑셀(조회용) + <b>ERP 입력용 엑셀</b>(주최측 양식)</td><td><code>pages/web/MyExpenses.tsx</code></td></tr>
+<tr><td>재무팀 전표 검증 결과</td><td>본인이 기표한 전표 거래의 검증 완료 여부와 검증자(판정 내용은 재무팀만)</td><td><code>MyExpenses.tsx</code>, <code>/api/my-ledger</code></td></tr>
+<tr><td>영수증 등록</td><td>웹 메뉴 '영수증 등록' → 모바일과 같은 등록 화면. '영수증 여러 장 올리기'(사진·PDF·PPT 한 번에)</td><td><code>TopNav.tsx</code></td></tr>
+</table>
+<h3>관리자(재무회계팀) · 웹 (<code>/admin</code>)</h3>
+<table><tr><th style="width:22%">기능</th><th>내용</th><th style="width:24%">화면 / 파일</th></tr>
+<tr><td>전표 검증</td><td>ERP 전표 엑셀 + 영수증 원본(PDF·PPTX·XLSX) 업로드 → 낱장 분리·AI 판독 → 거래 연결 → 일치·불일치·확인 필요, 근거(원본 대 전표) 보기, <b>전표·영수증 판독값 직접 수정(ERP 전표·결산·작성자 화면에 반영)</b>. 일치·불일치 판정은 재무팀만 보고 사원에게는 검증 완료 여부만 표시, 검증 결과 저장, 엑셀. <b>카드사 일괄 부가세</b>(결제금액은 같고 전표 부가세가 일괄 1/10) 건을 따로 표시하고 '영수증 기준으로 N건 반영'으로 한 번에 수정. 수정 기록(누가·원래 값) 표시</td><td><code>AdminAudit.tsx</code></td></tr>
+<tr><td>모바일 영수증 검증</td><td>사원이 올린 영수증 목록·필터, 영수증과 ERP 비교, <b>영수증·ERP 전표 값 직접 수정(전표에 비어 있던 승인번호 등은 빈칸에 입력하거나 영수증 값으로 채우기)</b>, AI 분석, 검증 완료 처리, <b>검증 취소(다시 검증 대기로)</b>. 사원이 AI 값과 다르게 직접 고친 칸은 '수동 입력' 배지와 AI 원래 값 표시, 수정 기록</td><td><code>AdminList.tsx</code>, <code>AdminDetail.tsx</code></td></tr>
+<tr><td>월말 정리</td><td>월별(기본: 영수증이 있는 최근 달) 사람별·부서별 합계, 주최측 양식 26열 엑셀 내보내기(열 선택). 결산 준비 현황은 모바일 영수증 + 원본 증빙(전표 검증)으로 전표 역방향 대사. <b>원본 확인은 페이지를 떠나지 않고 오른쪽 창</b>에서 비교·이미지·검증 완료. <b>예외·증빙 미연결도 재무팀이 확인하면 사유를 남기고 바로 검증 완료</b>(취소 가능). <b>월 마감</b>(마감한 달은 사원 등록·수정·삭제 차단)</td><td><code>AdminMonthly.tsx</code>, <code>ClosingPanel.tsx</code></td></tr>
+<tr><td>ERP 전표</td><td>전표 엑셀 불러오기(헤더 동의어 매핑), 행 수정·삭제</td><td><code>AdminErp.tsx</code></td></tr>
+<tr><td>기준정보</td><td>프로젝트·계정과목/세부계정 관리, ERP 계정 동기화. 프로젝트 321개는 최신 10개만 보이고 검색·'전체 보기'</td><td><code>AdminMaster.tsx</code></td></tr>
+<tr><td>내 사용내역</td><td>관리자 본인의 사용내역(사원 웹과 같음)</td><td><code>MyExpenses.tsx</code></td></tr>
+</table>
+<h3>관리자(재무회계팀) · 모바일 앱</h3>
+<table><tr><th style="width:22%">기능</th><th>내용</th></tr>
+<tr><td>본인 영수증 등록·관리</td><td>사원 모바일 앱과 같은 화면(<code>/m</code>)으로 본인 영수증 촬영·제출·수정</td></tr>
+<tr><td>검증 업무</td><td>관리자 전용 모바일 화면은 없음. 휴대폰으로 로그인하면 관리자 웹(전표 검증)으로 들어가며, 표가 넓어 PC 사용을 권장</td></tr>
+</table>
 
 <h2>1. 주최측 필수 기능 대응표</h2>
 <h3>직원용 모바일 앱</h3>
@@ -29,16 +65,16 @@ ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
 <tr><td>영수증 등록</td><td class="ok">완료</td><td>촬영·앨범 선택 → 사진 압축 업로드 → 확인 화면에서 원본 확대, '다시 촬영'. 같은 사진 재등록 경고(이미지 해시)</td><td><code>pages/m/MobileHome.tsx</code>, <code>pages/m/Register.tsx</code>, <code>lib/image.ts</code>, 서버 <code>POST /api/extract</code></td></tr>
 <tr><td>사용 정보 입력</td><td class="ok">완료</td><td>AI가 거래처·일자·사업자번호·승인번호·금액 4칸을 읽음. 칸마다 <b>후보 2개</b>(AI 인식값 + 흔한 실수값) + 직접 입력. AI와 다른 후보를 누르면 "다시 한번 확인하세요" 팝업, 직접 입력값이 다르면 빨간 칸, 제출 때 다른 항목 목록 팝업. 사용목적(ERP 계정·세부항목), 프로젝트(ERP 검색), 동반인원, 차량</td><td><code>Register.tsx</code>(후보·대조·팝업), <code>server/claude.ts</code>(인식), <code>components/ProjectPicker.tsx</code>, <code>AttendeeSheet.tsx</code></td></tr>
 <tr><td>직원 정보 연결</td><td class="part">부분</td><td>ERP 조직도 API로 이름·부서 확인, 로그인·동반인원 검색에 사용. <b>조직도 API에 사번이 없음</b> → 3장 참고</td><td><code>server/erp.ts</code>, <code>server/auth.ts</code></td></tr>
-<tr><td>내역 관리</td><td class="ok">완료</td><td>내 영수증 목록·상세·수정·삭제(검증 완료 전만). 웹 '내 사용내역'에서도 수정</td><td><code>MobileReceipt.tsx</code>, <code>pages/web/MyExpenses.tsx</code>, 서버 <code>PATCH/DELETE /api/receipts/:id</code></td></tr>
-<tr><td>월말 취합</td><td class="ok">완료</td><td>개인별·부서별 건수·합계, 전표와 대사한 마감 상태</td><td><code>lib/monthly.ts</code>(tally), <code>components/ClosingPanel.tsx</code>, <code>AdminMonthly.tsx</code></td></tr>
-<tr><td>자료 내보내기</td><td class="ok">완료</td><td>주최측 '모바일앱 입력목록' 양식 26열(승인일·승인번호·가맹점·부가세·비용계정·카드사용자 등)로 엑셀 내보내기. 열 정의를 한 곳에 모아 양식이 바뀌면 그 배열만 수정</td><td><code>lib/monthly.ts</code>(MOBILE_COLUMNS, toMobileRow), <code>lib/excel.ts</code></td></tr>
+<tr><td>내역 관리</td><td class="ok">완료</td><td>내 영수증 목록·상세·수정·삭제(검증 완료 전, 마감 안 된 달만). 웹 '내 사용내역'에서도 수정</td><td><code>MobileReceipt.tsx</code>, <code>pages/web/MyExpenses.tsx</code>, 서버 <code>PATCH/DELETE /api/receipts/:id</code></td></tr>
+<tr><td>월말 취합</td><td class="ok">완료</td><td><b>모바일 앱</b>: 홈 '월말 정리'에서 달을 고르면 내 건수·결제금액·비용처리금액·부가세 합계. <b>사원 웹</b>: 기간별 내 건수·합계. <b>관리자 웹</b>: 사람별·부서별 건수·합계, 전표와 대사한 결산 준비 현황</td><td><code>MobileHome.tsx</code>, <code>MyExpenses.tsx</code>, <code>AdminMonthly.tsx</code>, <code>lib/monthly.ts</code>(tally)</td></tr>
+<tr><td>자료 내보내기</td><td class="ok">완료</td><td>주최측 '모바일앱 입력목록' 양식 26열 엑셀. <b>모바일 앱</b>(월말 정리 → 'ERP 입력용 엑셀 받기', 고른 달의 내 영수증), <b>사원 웹</b>('ERP 입력용 엑셀', 조회한 기간), <b>관리자 웹</b>(월 전체, 내보낼 열 선택). 휴일여부는 토·일과 2026년 공휴일(대체공휴일 포함). 비용구분은 (제)=제조(제작 관련), (판)=판관, (경)=경상(경상연구개발). 코스트센터는 (제)조원가 계정이면 프로젝트명, (판)관비 계정이면 부서, (경)은 사원별 매핑표를 받기 전까지 부서 — 주최측 샘플 5건과 비용계정·비용구분·코스트센터·금액 모두 일치 확인</td><td><code>lib/monthly.ts</code>(MOBILE_COLUMNS, toMobileRow), <code>lib/excel.ts</code></td></tr>
 </table>
 <h3>재무회계팀용 AI 웹 앱</h3>
 <table><tr><th style="width:15%">필수 기능</th><th style="width:9%">상태</th><th>어떻게 구현했나</th><th style="width:27%">어디에 (파일)</th></tr>
-<tr><td>파일 업로드</td><td class="ok">완료</td><td>ERP 전표 엑셀 + PDF·PPTX·XLSX 원본 그대로. 서버가 페이지·슬라이드·시트 이미지를 낱장으로 분리</td><td><code>AdminAudit.tsx</code>, <code>server/units.py</code>(pymupdf), <code>POST /api/audit/files</code></td></tr>
+<tr><td>파일 업로드</td><td class="ok">완료</td><td>ERP 전표 엑셀 + PDF·PPTX·XLSX 원본 그대로, 여러 파일 한 번에. 서버가 페이지·슬라이드·시트 이미지를 낱장으로 분리하고 한 장에 여러 영수증도 따로 읽음. 신용카드 전표는 결제대행사(PG)가 아닌 실제 거래처로 판독</td><td><code>AdminAudit.tsx</code>, <code>server/units.py</code>(pymupdf), <code>POST /api/audit/files</code></td></tr>
 <tr><td>영수증 인식</td><td class="ok">완료</td><td>낱장마다 여러 장의 영수증을 찾아 결제일·거래처·사업자번호·승인번호·금액·과세 공급가액·부가세·면세·봉투값 추출. 모델+이미지 해시로 캐시</td><td><code>server/scan.ts</code>(SCAN_VERSION v3), <code>POST /api/audit/scan</code></td></tr>
 <tr><td>거래 연결</td><td class="ok">완료</td><td>같은 전표번호 안에서 일자·금액·거래처·승인번호 점수로 영수증과 전표 행 연결</td><td><code>lib/audit.ts</code>(matchScore, auditVoucher), <code>lib/ledger.ts</code></td></tr>
-<tr><td>자동 검증</td><td class="ok">완료</td><td>항목별 비교, 영수증 누락·중복·판독 불가·취소 영수증 탐지. 봉투·면세 자동 분리 후 비교</td><td><code>lib/audit.ts</code>(compareFields, recommend), <code>lib/money.ts</code>(splitTax)</td></tr>
+<tr><td>자동 검증</td><td class="ok">완료</td><td>항목별 비교, 영수증 누락·중복·판독 불가·취소 영수증 탐지. 봉투·면세 자동 분리 후 비교. 카드사가 부가세를 일괄 1/10(10%)로 계산해 생긴 차이는 '카드사 일괄 부가세'로 구분, 실제 영수증 금액 기준으로 수정</td><td><code>lib/audit.ts</code>(compareFields, recommend), <code>lib/money.ts</code>(splitTax)</td></tr>
 <tr><td>결과 조회</td><td class="ok">완료</td><td>일치·불일치·확인 필요 건수와 필터, 엑셀 내보내기</td><td><code>AdminAudit.tsx</code></td></tr>
 <tr><td>근거 확인</td><td class="ok">완료</td><td>영수증 원본과 전표 값을 나란히, 차이·판단 이유·수정 권장값. 재무팀 검증 결과 저장(전표가 바뀌면 '재검증' 표시)</td><td><code>AdminAudit.tsx</code>(Detail), <code>PUT /api/audit/reviews/:id</code></td></tr>
 </table>
@@ -51,6 +87,15 @@ ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
 <tr><td>면세 대상(미가공 식료품, 수돗물, 연탄·무연탄, 생리용품, 도서·신문·잡지, 의료·교육·대중교통·주택임대 용역)은 합산하면 안 됨</td><td>AI 판독 규칙에 목록 그대로 반영(<code>server/claude.ts</code>, <code>server/scan.ts</code>). 영수증 전체가 면세 용역이면 면세=결제금액, 부가세 0</td></tr>
 <tr><td>관리자는 전체, 개인은 본인 것만</td><td>4장 참고. 서버에서 강제(화면만 숨기는 방식 아님)</td></tr>
 <tr><td>체크만 누르고 넘어감</td><td>후보 2개 + 직접 입력, AI와 다르면 팝업, 제출 때 다른 항목 목록 팝업, 확인 체크는 제출 버튼 바로 위</td></tr>
+<tr><td>모바일 사용성(시연 피드백)</td><td>후보 2개 중 맞는 값을 고르면 후보 숨김 · 동반인원 검색칸 상단 고정(키보드에 가려지지 않게) · 하단 확인 영역을 줄여 프로젝트가 가려지지 않게 · 제출 시 빠진 칸으로 이동 · 사진 없던 양식 샘플 5건(쿠팡·표씨네김밥집 등)에 원본 사진 연결 · 처리 시간·탭 수 표시 제거</td></tr>
+<tr><td>한 번에 결제했는데 거래처가 여러 곳</td><td>같은 승인번호·같은 거래처면 한 줄(합계), 거래처가 다르면 별도 건. 신용카드 전표는 결제대행사(KG이니시스·NHN KCP·토스페이먼츠 등)가 아닌 실제 거래처로 판독</td></tr>
+<tr><td>카드사 ERP는 부가세를 1/10(10%)로 일괄 처리 → 영수증별 오차</td><td>그런 건을 '카드사 일괄 부가세'로 따로 표시하고, 실제 영수증 금액 기준으로 한 번에 반영(건마다 수정 기록)</td></tr>
+<tr><td>수동 입력한 값은 관리자가 알아야 함</td><td>AI 값과 다르게 사원이 입력·수정한 칸을 '수동 입력 N' 배지와 AI 원래 값으로 표시</td></tr>
+<tr><td>월말 마감 후 사원 수정·삭제 막기 (질문 9)</td><td>재무팀 '이 달 마감' → 그 달 영수증은 사원 등록·수정·삭제 불가(서버 409). 재무팀은 계속 수정 가능, 마감 해제 가능</td></tr>
+<tr><td>고친 사람과 원래 값을 감사 기록으로 (질문 6)</td><td>영수증·전표·원본 판독값 수정, 검증 완료/취소, 월 마감, 결산 바로 완료를 누가·언제·원래 값→바꾼 값으로 추가만 되는 기록에 남기고 상세 화면에 표시</td></tr>
+<tr><td>제조·경상·판관 구분, 불부합 가시화 (질문 1·2)</td><td>(제)=제조, (경)=경상, (판)=판관. 불일치 칸은 빨간 줄, 차이 금액과 사유 표시. 관리자 수정은 ERP 전표·결산·작성자 화면에 바로 반영</td></tr>
+<tr><td>월말에 사진·PPT·PDF로 여러 영수증을 한 번에 올려 ERP와 대조</td><td>사원: '여러 장 올리기'. 재무팀: 전표 검증에 여러 파일 업로드 → 낱장 분리·판독·전표 연결</td></tr>
+<tr><td>예외·증빙 미연결도 바로 검증 완료로</td><td>결산 준비 현황 예외·증빙 미연결 목록의 '바로 검증 완료'(사유 입력, 기록 남음, 취소 가능)</td></tr>
 <tr><td>반복 오류 안내: 자동</td><td>봉투·면세 자동 분리로 대응. 사람별 반복 오류 집계는 미구현(5장)</td></tr>
 </table>
 
@@ -68,9 +113,10 @@ ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
 <h2>4. 권한 (서버에서 강제)</h2>
 <table><tr><th style="width:30%">대상</th><th>사원</th><th>재무회계팀</th></tr>
 <tr><td>영수증 목록 <code>GET /api/receipts</code></td><td>본인 것만(다른 사원 ID를 넘겨도 무시)</td><td>전체, 사원별 조회</td></tr>
-<tr><td>영수증 수정·삭제</td><td>본인 것, 검증 완료 전만. 남의 영수증은 404</td><td>검증 처리만(내용 수정은 사원 본인)</td></tr>
+<tr><td>영수증 수정·삭제</td><td>본인 것, 검증 완료 전만. 남의 영수증은 404</td><td>내용 수정·검증 처리 가능(모두 수정 기록), 마감된 달도 가능</td></tr>
 <tr><td>영수증 사진 <code>/uploads</code></td><td>본인이 올린 사진만</td><td>전체</td></tr>
 <tr><td>ERP 전표·전표 검증·기준정보 변경</td><td>불가(403)</td><td>가능</td></tr>
+<tr><td>월 마감 · 수정 기록 · 결산 바로 완료</td><td>불가(403). 마감된 달은 등록·수정·삭제 409</td><td>가능</td></tr>
 <tr><td>내 전표 검증 결과 <code>/api/my-ledger</code></td><td>본인이 기표한 거래만</td><td>—</td></tr>
 </table>
 
@@ -80,14 +126,16 @@ ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
 <li><b>ERP API</b>(<code>server/erp.ts</code>): 조직도, 프로젝트 검색(<code>/api/erp/projects</code>, 2~50자, 최대 10건), 차량 12대, 비용 계정 18개(부가세대급금·미지급금 제외). 키는 <code>ERP_API_KEY</code> 환경변수에만</li>
 <li><b>배포</b>: Oracle 서버 systemd 서비스 + Tailscale Funnel 공개 주소. <code>npm run deploy</code>가 빌드→전송→재시작(데이터·.env 제외)</li>
 <li><b>저장소</b>: GitHub 비공개 저장소, 기능마다 브랜치→PR→병합. 키·주최측 원본·실데이터는 커밋하지 않음(.gitignore)</li>
-<li><b>테스트</b>: vitest 34개(부가세 분리·후보·대사·사업자번호·월말 집계), TypeScript 빌드 검사, 브라우저로 등록·팝업·후보 확인</li>
-<li><b>교차 리뷰</b>: GPT-6.3 Astra 2회. 1차 CRITICAL 2·HIGH 5 → 수정. 2차에서 남은 관리자 비밀번호·세션 역할·자동 분리 보류 문제 수정</li>
+<li><b>테스트</b>: vitest 45개(부가세 분리·후보·대사·사업자번호·월말 집계·여러 장 합산·카드사 일괄 부가세·결산 바로 완료), TypeScript 빌드 검사, 브라우저로 등록·팝업·후보 확인</li>
+<li><b>교차 리뷰</b>: GPT-6.3 Astra 3회. 1차 CRITICAL 2·HIGH 5 → 수정. 2차에서 남은 관리자 비밀번호·세션 역할·자동 분리 보류 문제 수정. 3차(여러 장 올리기·마감·수정 기록) HIGH 7 → 사본 중복 합산, 모호한 연결의 부가세 일괄 수정, 장부 덮어쓰기, 동시 저장 부분 실패, 계정별 목록 분리 등 모두 수정</li>
 </ul>
 <div class="warn">주최측 안내 §8은 "공개 시연·발표 자료에는 개인정보를 가리거나 가상 데이터 사용"입니다. 사이트는 로그인해야 보이지만, 발표 화면·녹화에서는 이름·카드번호를 가려야 합니다.</div>
 
 <h2>6. 남은 과제</h2>
 <ul>
-<li>사번이 담긴 조직도(운영진 확인) · (제)/(판)/(경) 계정 자동 지정 규칙(현직자 질문 #1)</li>
+<li>사번이 담긴 조직도(운영진 확인)</li>
+<li>(경) 경상연구개발 코스트센터의 사원별 매핑표, 소속별 계정 관리 기준(재무팀 자료 필요)</li>
+<li>같은 승인번호·같은 금액 두 장은 사본으로 봄 — 한 결제를 같은 금액으로 나눈 드문 경우는 재무팀 확인</li>
 <li>사람별 반복 오류 집계·안내, 반려·보완 요청 상태와 알림</li>
 <li>개인별 비밀번호 또는 SSO(지금은 사원 공용 비밀번호), 동명이인 대비 고유 식별자</li>
 <li>ERP 자동 반영(지금은 엑셀 내보내기)</li>

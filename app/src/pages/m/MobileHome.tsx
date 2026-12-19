@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
-import { markStart, startFlow } from '../../lib/flow';
+import { startFlow } from '../../lib/flow';
 import { dot, won } from '../../lib/money';
 import { getUser, signOut } from '../../lib/session';
-import type { Receipt } from '../../lib/types';
+import type { Account, Project, Receipt } from '../../lib/types';
+import { exportErpForm } from '../../lib/excel';
+import { expenseOf } from '../../lib/money';
 import { Icon } from '../../components/Icon';
 
 export default function MobileHome() {
@@ -14,13 +16,21 @@ export default function MobileHome() {
   const albumRef = useRef<HTMLInputElement>(null);
   const [recent, setRecent] = useState<Receipt[] | null>(null);
   const [all, setAll] = useState(false);
+  const [month, setMonth] = useState('');
+  const [master, setMaster] = useState<{ accounts: Account[]; projects: Project[] }>({ accounts: [], projects: [] });
 
-  const [ledger, setLedger] = useState<{ id: string; voucherNo: string; date: string | null; merchant: string; total: number; review: { verdict: string; reviewer: string; memo: string } | null }[]>([]);
+  const [ledger, setLedger] = useState<{ id: string; voucherNo: string; date: string | null; merchant: string; total: number; review: { reviewer: string; reviewedAt: string } | null }[]>([]);
   useEffect(() => {
     api.receipts(user.id).then((r) => setRecent([...r].sort((a, b) => (b.transactionDate ?? '').localeCompare(a.transactionDate ?? '') || b.createdAt.localeCompare(a.createdAt)))).catch(() => setRecent([]));
+    Promise.all([api.accounts(), api.projects()]).then(([accounts, projects]) => setMaster({ accounts, projects })).catch(() => {});
     fetch('/api/my-ledger').then((r) => (r.ok ? r.json() : [])).then(setLedger).catch(() => {});
   }, [user.id]);
-  const VERDICT: Record<string, string> = { match: '일치', mismatch: '불일치', review: '확인 필요' };
+
+  // 월말 취합: 고른 달(기본은 영수증이 있는 가장 최근 달)의 내 국내 영수증
+  const months = [...new Set((recent ?? []).filter((r) => !r.isOverseas).map((r) => r.transactionDate?.slice(0, 7)).filter(Boolean) as string[])].sort().reverse();
+  const cur = month || months[0] || '';
+  const monthList = (recent ?? []).filter((r) => !r.isOverseas && r.transactionDate?.startsWith(cur));
+  const monthSum = (f: (r: Receipt) => number | null) => monthList.reduce((s, r) => s + (f(r) ?? 0), 0);
 
   const pick = (f: File | undefined) => { if (!f) return; startFlow(f); nav('/m/register'); };
 
@@ -49,7 +59,7 @@ export default function MobileHome() {
                     <div className="num strong">{won(r.totalAmount)}{r.currency === 'KRW' ? '원' : ` ${r.currency}`}</div>
                     {(() => { // 이 영수증과 같은 날짜·금액의 ERP 전표 거래가 재무팀 검증을 받았으면 그 판정을 보여 준다
                       const l = ledger.find((x) => x.review && x.date === r.transactionDate && x.total === r.totalAmount);
-                      return l?.review ? <span className={`badge ${l.review.verdict === 'match' ? 'badge-success' : l.review.verdict === 'mismatch' ? 'badge-danger' : 'badge-warning'}`}>전표 {VERDICT[l.review.verdict]}</span>
+                      return l?.review ? <span className="badge badge-success">검증 완료</span>
                         : <span className={`badge ${r.review.status === 'confirmed' ? 'badge-success' : 'badge-info'}`}>{r.review.status === 'confirmed' ? '검증 완료' : '제출'}</span>;
                     })()}
                   </div>
@@ -59,9 +69,28 @@ export default function MobileHome() {
           )}
       </section>
 
+      {months.length > 0 && (
+        <section className="panel">
+          <div className="row between"><h2>월말 정리</h2>
+            <select className="input month-pick" value={cur} onChange={(e) => setMonth(e.target.value)} aria-label="정리할 달">
+              {months.map((m) => <option key={m} value={m}>{m.replace('-', '년 ')}월</option>)}
+            </select>
+          </div>
+          <p className="strong">{monthList.length}건 · 결제금액 {won(monthSum((r) => r.totalAmount), true)}</p>
+          <p className="muted small">비용처리금액 {won(monthSum(expenseOf), true)} · 부가세 {won(monthSum((r) => r.vatAmount), true)}</p>
+          <button className="btn btn-secondary full mt" disabled={!monthList.length || !master.accounts.length}
+            onClick={() => exportErpForm(monthList, master.accounts, master.projects, `ERP입력_${user.name}_${cur.replace('-', '')}.xlsx`)}>
+            <Icon name="download" size={18} />ERP 입력용 엑셀 받기
+          </button>
+        </section>
+      )}
+
       <div className="m-bottom">
-        <button className="btn btn-secondary full" onClick={() => { markStart(); albumRef.current?.click(); }}><Icon name="image" />앨범에서 선택</button>
-        <button className="btn btn-primary full" onClick={() => { markStart(); camRef.current?.click(); }}><Icon name="camera" />영수증 촬영</button>
+        <div className="row gap">
+          <button className="btn btn-secondary full" onClick={() => albumRef.current?.click()}><Icon name="image" />앨범에서 선택</button>
+          <button className="btn btn-secondary full" onClick={() => nav('/m/bulk')}><Icon name="upload" />여러 장·PDF</button>
+        </div>
+        <button className="btn btn-primary full" onClick={() => camRef.current?.click()}><Icon name="camera" />영수증 촬영</button>
         <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.target.files?.[0])} />
         <input ref={albumRef} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
       </div>

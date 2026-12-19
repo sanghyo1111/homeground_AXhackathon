@@ -9,10 +9,23 @@ import { TopNav } from '../../components/TopNav';
 const nextSubCode = (a: Account) => `${a.code}${String(Math.max(0, ...a.subs.map((s) => Number(s.code.slice(a.code.length)) || 0)) + 1).padStart(2, '0')}`;
 
 /** 재무팀: 사원이 고르는 프로젝트·사용목적(계정과목/세부계정) 목록 관리. 저장 즉시 모바일 등록 화면에 반영된다 */
+const TOP = 10;
+/** 프로젝트가 많아(수백 개) 기본은 최신 번호 10개만. 새로 추가한 빈 줄은 늘 위에, 검색하면 전체에서 찾는다. [프로젝트, 원래 순번] */
+function projectRows(list: Project[], q: string, all: boolean): [Project, number][] {
+  const rows = list.map((p, i) => [p, i] as [Project, number]);
+  const fresh = rows.filter(([p]) => !p.code);
+  const rest = rows.filter(([p]) => p.code).sort(([a], [b]) => b.code.localeCompare(a.code));
+  const t = q.trim().toLowerCase();
+  if (t) return [...fresh, ...rest.filter(([p]) => `${p.code} ${p.name}`.toLowerCase().includes(t))];
+  return [...fresh, ...(all ? rest : rest.slice(0, TOP))];
+}
+
 export default function AdminMaster() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pq, setPq] = useState('');
+  const [allProjects, setAllProjects] = useState(false);
   const tags = useRef<Record<string, string>>({}); // 불러온 목록의 버전. 그사이 다른 사람이 저장했으면 서버가 409로 거절
 
   const load = <T,>(path: string, set: (v: T) => void) =>
@@ -43,10 +56,11 @@ export default function AdminMaster() {
           <section className="panel">
             <div className="row between"><h2>프로젝트</h2>
               <button className="btn btn-secondary" disabled={!projects} onClick={() => setProjects((ps) => [...ps!, { code: '', name: '' }])}><Icon name="plus" size={16} />추가</button></div>
+            {projects && <input className="input mt" placeholder="코드·이름으로 찾기" value={pq} onChange={(e) => setPq(e.target.value)} aria-label="프로젝트 찾기" />}
             {!projects ? <p className="empty">불러오는 중</p> : (
               <table className="grid">
                 <thead><tr><th>코드</th><th>이름</th><th /></tr></thead>
-                <tbody>{projects.map((p, i) => (
+                <tbody>{projectRows(projects, pq, allProjects).map(([p, i]) => (
                   <tr key={i}>
                     <td><input className="input num" value={p.code} placeholder="PJ-2027-001" onChange={(e) => setP(i, 'code', e.target.value.trim())} aria-label="프로젝트 코드" /></td>
                     <td><input className="input" value={p.name} onChange={(e) => setP(i, 'name', e.target.value)} aria-label="프로젝트 이름" /></td>
@@ -54,6 +68,10 @@ export default function AdminMaster() {
                   </tr>
                 ))}</tbody>
               </table>
+            )}
+            {projects && !pq && projects.length > TOP && (
+              <button className="btn btn-secondary mt" style={{ width: '100%' }} onClick={() => setAllProjects((v) => !v)}>
+                {allProjects ? `최근 ${TOP}개만 보기` : `전체 보기 (${projects.length}개)`}</button>
             )}
             <button className="btn btn-primary mt" disabled={busy || !projects} onClick={() => save('/api/projects', projects!, setProjects, '프로젝트 목록을 저장했습니다')}>프로젝트 저장</button>
           </section>

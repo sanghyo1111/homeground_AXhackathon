@@ -42,6 +42,7 @@ export interface LedgerTxn {
   writer: string;
   writerId: string;
   dept: string;
+  editedBy?: string;      // 재무팀이 화면에서 고쳤으면 고친 사람
 }
 
 export interface LedgerVoucher {

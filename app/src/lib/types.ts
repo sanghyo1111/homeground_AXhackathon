@@ -49,6 +49,7 @@ export interface Receipt extends ReceiptFields {
   projectCode: string;
   ai: Extracted | null;
   editedFields: string[];
+  editedByAdmin?: { name: string; at: string; fields: string[] };
   elapsedMs?: number;
   tapCount?: number;
   review: Review;

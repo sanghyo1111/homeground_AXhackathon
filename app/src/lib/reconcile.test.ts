@@ -112,3 +112,26 @@ test('closing report preserves ambiguous vouchers as exceptions instead of missi
   expect(report.counts).toEqual({ ready: 0, pending: 0, missing: 0, exception: 2 });
   expect(report.unlinked).toHaveLength(0);
 });
+
+test('closing report counts original receipts from 전표 검증 as evidence', () => {
+  const vs = ['A', 'B', 'C', 'D', 'E'].map((n) => ({ ...v, voucherNo: n, approvalNumber: n }));
+  const originals = new Map([
+    ['A', { verdict: 'match' as const, hasReceipt: true, confirmed: true, reason: '' }],
+    ['B', { verdict: 'match' as const, hasReceipt: true, confirmed: false, reason: '' }],
+    ['C', { verdict: 'mismatch' as const, hasReceipt: true, confirmed: false, reason: '부가세 차이' }],
+    ['D', { verdict: 'mismatch' as const, hasReceipt: false, confirmed: false, reason: '영수증 없음' }],
+  ]);
+  const report = buildClosingReport(vs, [], originals);
+  expect(report.entries.map((e) => e.status)).toEqual(['ready', 'pending', 'exception', 'missing', 'missing']);
+  expect(report.entries[2].reason).toContain('부가세 차이');
+});
+
+test('재무팀이 확인한 예외·증빙 미연결 전표는 검증 대기를 거치지 않고 바로 검증 완료', () => {
+  const vs = ['C', 'D'].map((n) => ({ ...v, voucherNo: n, approvalNumber: n }));
+  const originals = new Map([['C', { verdict: 'mismatch' as const, hasReceipt: true, confirmed: false, reason: '부가세 차이' }]]);
+  const done = { C: { by: '재무', at: '', memo: '차이 확인' }, D: { by: '재무', at: '', memo: '' } };
+  const report = buildClosingReport(vs, [], originals, done);
+  expect(report.entries.map((e) => [e.status, e.was, e.manual])).toEqual([['ready', 'exception', true], ['ready', 'missing', true]]);
+  expect(report.reviewAmount).toBe(0);
+  expect(buildClosingReport(vs, [], originals).counts).toMatchObject({ exception: 1, missing: 1 });
+});
