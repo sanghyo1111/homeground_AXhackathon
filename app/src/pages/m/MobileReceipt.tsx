@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
-import { dot, won } from '../../lib/money';
+import { dot, kst, won } from '../../lib/money';
 import type { Account, Project, Receipt } from '../../lib/types';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
@@ -52,7 +52,7 @@ export default function MobileReceipt() {
             <span className={`badge ${done ? 'badge-success' : 'badge-info'}`}>{done ? '검증 완료' : '검증 대기'}</span>
           </div>
         </div>
-        {done && <p className="notice">재무팀 {r.review.reviewer ?? ''} · {r.review.reviewedAt?.slice(0, 16).replace('T', ' ')}{r.review.memo ? ` · ${r.review.memo}` : ''}</p>}
+        {done && <p className="notice">재무팀 {r.review.reviewer ?? ''} · {kst(r.review.reviewedAt)}{r.review.memo ? ` · ${r.review.memo}` : ''}</p>}
       </section>
 
       <section className="panel">

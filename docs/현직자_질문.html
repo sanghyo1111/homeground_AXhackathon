@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>재무팀 현직자 확인 질문</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: #172033; font-size: 10.5pt; line-height: 1.55; }
+h1 { font-size: 19pt; margin: 0 0 4px; color: #0b3b8c; }
+.sub { color: #5b6577; margin: 0 0 14px; }
+h2 { font-size: 12.5pt; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 2px solid #0b3b8c; color: #0b3b8c; }
+table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
+tr { page-break-inside: avoid; }
+th, td { border: 1px solid #d5dbe5; padding: 6px 7px; vertical-align: top; text-align: left; }
+th { background: #eef3fb; font-size: 9.5pt; }
+td.n { width: 22px; text-align: center; color: #5b6577; }
+td.p { width: 30px; text-align: center; font-weight: 700; }
+.p0 { color: #b42318; } .p1 { color: #b54708; } .p2 { color: #5b6577; }
+td.q { width: 46%; font-weight: 600; }
+td.a { color: #3b4556; font-size: 9.5pt; }
+.box { background: #f6f8fb; border: 1px solid #d5dbe5; padding: 8px 10px; margin: 10px 0; font-size: 9.5pt; }
+.ans { display: block; margin-top: 4px; border-top: 1px dashed #c3cad6; height: 16px; }
+</style></head><body>
+<h1>재무팀 현직자에게 확인할 질문</h1>
+<p class="sub">영수증 관리 AI · 2026.12.19 · 답에 따라 검증 규칙이 바뀌는 질문부터 묻습니다.</p>
+<div class="box"><b>우선순위</b> &nbsp; <span class="p0">P0</span> 답에 따라 판정·제출 가능 여부가 바뀜 &nbsp;·&nbsp; <span class="p1">P1</span> 화면·입력 방식이 바뀜 &nbsp;·&nbsp; <span class="p2">P2</span> 시간 남으면<br>
+오른쪽 열은 <b>지금 앱이 어떻게 가정하고 있는지</b>입니다. 답을 들으면 그 칸 아래 빈 줄에 적어 주세요.</div>
+
+<h2>A. 금액·세무</h2>
+<table><tr><th>#</th><th>우선</th><th>질문</th><th>지금 앱의 가정</th></tr>
+<tr><td class="n">1</td><td class="p p0">P0</td><td class="q">전표와 영수증 금액이 1원만 달라도 불일치인가요? 공급가액·부가세 단수 차이 허용 범위가 있나요?</td><td class="a">결제금액·공급가액·부가세는 정확히 같아야 일치. 부가세 10% 검산만 ±1원 허용.<span class="ans"></span></td></tr>
+<tr><td class="n">2</td><td class="p p0">P0</td><td class="q">봉투값·보증금 같은 기타 금액은 어디에 넣나요? (면세, 별도 계정, 비용 제외)</td><td class="a">원본 검증은 '기타'로 따로 읽어 공급가액 권장에서 뺌. 모바일 등록은 면세 칸에 넣어야 합계가 맞음.<span class="ans"></span></td></tr>
+<tr><td class="n">3</td><td class="p p0">P0</td><td class="q">간이과세자·면세사업자 영수증(부가세 표시 없음)은 공급가액을 0원으로 보나요?</td><td class="a">부가세 0원이면 공급가액도 0원으로 판단. 모바일은 부가세 미표기 시 (총액−면세)/11로 역산해 '계산값'으로 표시.<span class="ans"></span></td></tr>
+<tr><td class="n">4</td><td class="p p0">P0</td><td class="q">매입세액 불공제 기준은 무엇인가요? (접대비 등 특정 계정) 불공제 건의 비용처리금액은 총액인가요?</td><td class="a">전표에 부가세대급금 행이 없으면 불공제로 보고 공급가액·부가세 비교 생략. 비용처리금액은 주최측 공식(총액−부가세) 유지.<span class="ans"></span></td></tr>
+<tr><td class="n">5</td><td class="p p1">P1</td><td class="q">과세·면세 혼합 영수증에 면세금액이 인쇄되지 않으면 차액으로 계산해도 되나요?</td><td class="a">면세 미표기는 0원으로 시작, 합계가 안 맞으면 제출을 막고 사용자가 채움.<span class="ans"></span></td></tr>
+<tr><td class="n">6</td><td class="p p1">P1</td><td class="q">할인·포인트·상품권을 쓴 경우 거래 총액과 실제 결제액 중 무엇을 비교하나요?</td><td class="a">영수증의 결제금액 하나로 비교.<span class="ans"></span></td></tr>
+</table>
+
+<h2>B. 증빙·ERP 대조</h2>
+<table><tr><th>#</th><th>우선</th><th>질문</th><th>지금 앱의 가정</th></tr>
+<tr><td class="n">7</td><td class="p p0">P0</td><td class="q">영수증과 전표를 무엇으로 짝짓나요? ERP 전표에 승인번호가 남나요?</td><td class="a">결제일·거래처·사업자번호·금액 점수로 짝지음(승인번호는 전표에 없어 미사용). 파일명 [전표번호]로 전표를 찾음.<span class="ans"></span></td></tr>
+<tr><td class="n">8</td><td class="p p0">P0</td><td class="q">결제일 기준은 승인일·매입일·전표일 중 무엇인가요? 하루 차이는 허용하나요?</td><td class="a">적요 앞 날짜 우선, 없으면 부가세행 날짜. 날짜가 다르면 불일치.<span class="ans"></span></td></tr>
+<tr><td class="n">9</td><td class="p p0">P0</td><td class="q">거래처명·사업자번호가 다르면 불일치인가요, 참고사항인가요? (본사·가맹점·PG사 예외)</td><td class="a">거래처명은 판정에서 제외(표기 차이가 많음). 사업자번호는 짝짓기 점수에만 사용.<span class="ans"></span></td></tr>
+<tr><td class="n">10</td><td class="p p0">P0</td><td class="q">사업자번호 검증은 체크섬까지면 되나요? 휴·폐업 조회나 거래처 마스터 대조가 필요한가요? 국세청 API로 번호를 보내도 되나요?</td><td class="a">체크섬은 등록 시 필수. 휴·폐업 조회는 관리자가 버튼을 눌렀을 때만 사업자번호만 전송.<span class="ans"></span></td></tr>
+<tr><td class="n">11</td><td class="p p0">P0</td><td class="q">승인번호 없는 간이영수증·현금영수증도 등록 대상인가요?</td><td class="a">카드전표는 승인번호 필수, 그 외 유형은 없어도 등록.<span class="ans"></span></td></tr>
+<tr><td class="n">12</td><td class="p p1">P1</td><td class="q">같은 결제의 카드전표와 상세 영수증을 같이 붙이는 건 정상인가요? 중복 제출 기준은?</td><td class="a">같은 결제의 사본은 하나로 묶음. 같은 날짜·거래처·금액에 승인번호(또는 시각)가 같으면 중복 의심.<span class="ans"></span></td></tr>
+<tr><td class="n">13</td><td class="p p1">P1</td><td class="q">승인취소·부분취소·환불 영수증은 어떻게 처리하나요?</td><td class="a">취소 영수증은 대사에서 제외. 월말 양식의 승인취소 여부는 N.<span class="ans"></span></td></tr>
+</table>
+
+<h2>C. 검증 업무 흐름</h2>
+<table><tr><th>#</th><th>우선</th><th>질문</th><th>지금 앱의 가정</th></tr>
+<tr><td class="n">14</td><td class="p p0">P0</td><td class="q">'검증 완료'는 무엇을 뜻하나요? 불일치 건도 완료 처리하나요, 반려·보류 상태가 필요한가요?</td><td class="a">미확인/완료 두 상태. 불일치도 메모와 함께 완료 처리 가능, 메모는 작성자 사용내역에 보임.<span class="ans"></span></td></tr>
+<tr><td class="n">15</td><td class="p p1">P1</td><td class="q">사원이 수정해 다시 제출하면 이전 검증 이력을 남겨야 하나요?</td><td class="a">검증 완료 건은 사원이 수정·삭제 불가. 전표가 바뀌면 재검증으로 돌아감. 이력은 마지막 1건만.<span class="ans"></span></td></tr>
+<tr><td class="n">16</td><td class="p p1">P1</td><td class="q">검증 권한은 재무팀 전원인가요, 특정 담당자인가요? 결재 단계가 있나요?</td><td class="a">재무팀 소속이면 관리자 권한.<span class="ans"></span></td></tr>
+<tr><td class="n">17</td><td class="p p1">P1</td><td class="q">원본 사진에 찍힌 카드번호 일부·이름도 가려야 하나요?</td><td class="a">카드번호·소유자는 읽지도 저장하지도 않음. 원본 사진은 그대로 보관·표시.<span class="ans"></span></td></tr>
+</table>
+
+<h2>D. 사원 입력</h2>
+<table><tr><th>#</th><th>우선</th><th>질문</th><th>지금 앱의 가정</th></tr>
+<tr><td class="n">18</td><td class="p p1">P1</td><td class="q">동반인원은 어떤 계정에서 필수인가요? 1인당 한도가 있나요? 외부인은 소속이 필수인가요?</td><td class="a">본인 자동 포함(뺄 수 없음). 외부인은 이름+소속(빈칸이면 '개인'). 한도 검사 없음.<span class="ans"></span></td></tr>
+<tr><td class="n">19</td><td class="p p1">P1</td><td class="q">프로젝트가 없는 공통경비는 어떻게 고르나요? AI가 추천한 계정을 기본 선택해도 되나요?</td><td class="a">사용목적·프로젝트 모두 필수. AI 추천 계정이 먼저 선택됨(사용자가 바꿀 수 있음).<span class="ans"></span></td></tr>
+<tr><td class="n">20</td><td class="p p2">P2</td><td class="q">사용 지역은 어디에 쓰나요? 광역시·도·세종 등은 어떤 단위로 표시하나요?</td><td class="a">광역시는 시 이름, 도는 첫 시(없으면 군). 주소가 없으면 경고만.<span class="ans"></span></td></tr>
+<tr><td class="n">21</td><td class="p p2">P2</td><td class="q">휴일·심야 사용을 따로 표시해야 하나요?</td><td class="a">토·일만 휴일로 표시, 공휴일·심야는 미판단.<span class="ans"></span></td></tr>
+</table>
+</body></html>

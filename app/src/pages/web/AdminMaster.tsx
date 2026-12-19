@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { useEffect, useRef, useState } from 'react';
 import type { Account, Project } from '../../lib/types';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
@@ -13,16 +12,21 @@ export default function AdminMaster() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const tags = useRef<Record<string, string>>({}); // 불러온 목록의 버전. 그사이 다른 사람이 저장했으면 서버가 409로 거절
 
-  useEffect(() => {
-    api.projects().then(setProjects).catch((e) => toast((e as Error).message, 'danger'));
-    api.accounts().then(setAccounts).catch((e) => toast((e as Error).message, 'danger'));
-  }, []);
+  const load = <T,>(path: string, set: (v: T) => void) =>
+    fetch(path).then(async (r) => { tags.current[path] = r.headers.get('etag') ?? ''; set(await r.json()); }).catch(() => toast('목록을 불러오지 못했습니다', 'danger'));
+  useEffect(() => { load('/api/projects', setProjects); load('/api/accounts', setAccounts); }, []);
 
-  const save = async <T,>(fn: () => Promise<T>, done: (v: T) => void, msg: string) => {
+  async function save<T>(path: string, body: T, set: (v: T) => void, msg: string) {
     setBusy(true);
-    try { done(await fn()); toast(msg); } catch (e) { toast((e as Error).message, 'danger'); } finally { setBusy(false); }
-  };
+    try {
+      const r = await fetch(path, { method: 'PUT', headers: { 'content-type': 'application/json', 'if-match': tags.current[path] ?? '' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(j.error ?? '저장하지 못했습니다', 'danger'); if (r.status === 409) await load(path, set); return; }
+      tags.current[path] = r.headers.get('etag') ?? ''; set(j); toast(msg);
+    } finally { setBusy(false); }
+  }
   const setP = (i: number, k: keyof Project, v: string) => setProjects((ps) => ps!.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
   const setA = (i: number, next: Account) => setAccounts((as) => as!.map((a, j) => (j === i ? next : a)));
 
@@ -32,7 +36,7 @@ export default function AdminMaster() {
       <main className="content">
         <div className="title-row"><h1>기준정보</h1></div>
         <p className="muted">여기서 바꾼 목록이 사원의 영수증 등록 화면(사용목적·프로젝트)에 바로 나옵니다. 이미 등록된 영수증의 값은 바뀌지 않습니다.</p>
-        <div className="split mt">
+        <fieldset className="split mt plain" disabled={busy}>
           <section className="panel">
             <div className="row between"><h2>프로젝트</h2>
               <button className="btn btn-secondary" disabled={!projects} onClick={() => setProjects((ps) => [...ps!, { code: '', name: '' }])}><Icon name="plus" size={16} />추가</button></div>
@@ -48,7 +52,7 @@ export default function AdminMaster() {
                 ))}</tbody>
               </table>
             )}
-            <button className="btn btn-primary mt" disabled={busy || !projects} onClick={() => save(() => api.putProjects(projects!), setProjects, '프로젝트 목록을 저장했습니다')}>프로젝트 저장</button>
+            <button className="btn btn-primary mt" disabled={busy || !projects} onClick={() => save('/api/projects', projects!, setProjects, '프로젝트 목록을 저장했습니다')}>프로젝트 저장</button>
           </section>
 
           <section className="panel">
@@ -73,9 +77,9 @@ export default function AdminMaster() {
               </div>
             ))}
             <button className="btn btn-primary mt" disabled={busy || !accounts || accounts.some((a) => !a.code || !a.name || a.subs.some((s) => !s.name))}
-              onClick={() => save(() => api.putAccounts(accounts!), setAccounts, '사용목적 목록을 저장했습니다')}>사용목적 저장</button>
+              onClick={() => save('/api/accounts', accounts!, setAccounts, '사용목적 목록을 저장했습니다')}>사용목적 저장</button>
           </section>
-        </div>
+        </fieldset>
       </main>
     </div>
   );

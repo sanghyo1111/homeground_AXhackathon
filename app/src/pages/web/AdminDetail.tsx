@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
 import { formatBizNo } from '../../lib/bizno';
-import { dot, signed, won } from '../../lib/money';
+import { dot, kst, signed, won } from '../../lib/money';
 import { STATUS_BADGE, STATUS_LABEL, isConfirmed, summarize, voucherSig } from '../../lib/reconcile';
 import { loadQueue, useAdminData } from '../../lib/useAdminData';
 import { ImageViewer } from '../../components/ImageViewer';
@@ -37,7 +37,7 @@ export default function AdminDetail() {
     if (!row || saving) return;
     setSaving(true);
     try {
-      const next = await api.patchReceipt(row.r.id, { review: { status: 'confirmed', memo, voucherSig: voucherSig(row.a.match.voucher) } });
+      const next = await api.patchReceipt(row.r.id, { review: { status: 'confirmed', memo, voucherSig: voucherSig(row.a.match.voucher), seenAt: row.r.updatedAt ?? row.r.createdAt } });
       replace(next);
       toast('검증 결과를 저장했습니다');
       const after = queue.slice(idx + 1).find((q) => !confirmedId(q));
@@ -158,7 +158,7 @@ export default function AdminDetail() {
                 <dt>동반인원</dt><dd>총 {r.attendees.length}명 · {r.attendees.map((x) => (x.type === 'external' ? `${x.name}(${x.org})` : x.name)).join(', ')}</dd>
                 <dt>1인당 금액</dt><dd className="num">{r.totalAmount != null ? won(Math.round(r.totalAmount / Math.max(1, r.attendees.length)), !r.isOverseas) : '—'}{r.isOverseas ? ` ${r.currency}` : ''}</dd>
                 <dt>제출</dt><dd className="num">{r.createdAt.slice(0, 16).replace('T', ' ').replaceAll('-', '.')}{r.elapsedMs ? ` · 등록 ${Math.round(r.elapsedMs / 1000)}초` : ''}</dd>
-                {isConfirmed(r, a) && <><dt>검증</dt><dd>{r.review.reviewer} · {r.review.reviewedAt?.slice(0, 16).replace('T', ' ').replaceAll('-', '.')}</dd></>}
+                {isConfirmed(r, a) && <><dt>검증</dt><dd>{r.review.reviewer} · {kst(r.review.reviewedAt)}</dd></>}
               </dl>
               <label htmlFor="memo" className="mt">검토 메모</label>
               <input id="memo" className="input" value={memo} onChange={(e) => setMemo(e.target.value)} />

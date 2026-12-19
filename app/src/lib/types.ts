@@ -29,7 +29,7 @@ export interface Extracted extends ReceiptFields {
   uncertainFields: string[];
 }
 
-export interface Review { status: 'pending' | 'confirmed'; reviewer?: string; reviewedAt?: string; memo?: string; voucherSig?: string }
+export interface Review { status: 'pending' | 'confirmed'; reviewer?: string; reviewedAt?: string; memo?: string; voucherSig?: string; seenAt?: string }
 
 export interface Receipt extends ReceiptFields {
   id: string;
@@ -50,6 +50,7 @@ export interface Receipt extends ReceiptFields {
   elapsedMs?: number;
   tapCount?: number;
   review: Review;
+  updatedAt?: string;
 }
 
 export interface Voucher {

@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import { parseLedgerFile, voucherNoFromName, type LedgerVoucher } from '../../lib/ledger';
 import { auditVoucher, voucherCheck, REASON_LABEL, VERDICT_LABEL, type AuditResult, type ScannedReceipt, type Verdict } from '../../lib/audit';
 import { imageUrl } from '../../lib/api';
-import { dot, won } from '../../lib/money';
+import { dot, kst, won } from '../../lib/money';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
 import { TopNav } from '../../components/TopNav';
@@ -12,7 +12,9 @@ interface Unit { id: string; label: string; caption: string; image: string }
 interface SourceFile { name: string; voucherNo: string | null; units: Unit[] }
 interface ScanReceipt { position: string; merchant: string | null; bizNo: string | null; date: string | null; time: string | null; approvalNo: string | null; total: number | null; taxableSupply: number | null; vat: number | null; exempt: number | null; other: number | null; canceled: boolean; unreadable: string[] }
 type ScanState = { receipts: ScanReceipt[] } | 'pending' | 'error';
-interface TxnReview { status: 'confirmed'; verdict: Verdict; memo: string; reviewer: string; reviewedAt: string }
+interface TxnReview { status: 'confirmed'; verdict: Verdict; memo: string; reviewer: string; reviewedAt: string; sig: string }
+// 서버 txnSig 와 같은 값. 전표 값이 바뀌면 기존 검증 완료는 무효
+const txnSig = (t: { date: string | null; total: number; supply: number; vat: number; bizNo: string }) => [t.date, t.total, t.supply, t.vat, t.bizNo].join('|');
 // '금액·날짜 차이' 대신 실제로 다른 항목 이름을 보여 준다 (예: 과세 공급가액 차이)
 const reasonText = (r: AuditResult) => r.reasons.map((x) => {
   if (x !== 'diff') return REASON_LABEL[x];
@@ -70,7 +72,7 @@ export default function AdminAudit() {
       const saved = await put<TxnReview>(`/api/audit/reviews/${r.txn.id}`, { status, verdict: r.verdict, memo });
       setReviews((m) => { const n = { ...m }; if (status === 'pending') delete n[r.txn!.id]; else n[r.txn!.id] = saved; return n; });
       toast(status === 'confirmed' ? '검증 완료로 표시했습니다. 작성자 사용내역에도 반영됩니다' : '검증 완료를 취소했습니다');
-      if (status === 'confirmed') { const next = shown.find((x) => x.txn && x.id !== r.id && !reviews[x.txn.id]); if (next) setSel(next.id); }
+      if (status === 'confirmed') { const next = shown.find((x) => x.txn && x.id !== r.id && !reviewOf(x)); if (next) setSel(next.id); }
     } catch (e) { toast((e as Error).message, 'danger'); }
   }
   const ledgerRef = useRef<HTMLInputElement>(null);
@@ -138,7 +140,11 @@ export default function AdminAudit() {
   const unknownFiles = ledger ? files.filter((f) => !f.voucherNo || !ledger.some((v) => v.voucherNo === f.voucherNo)) : [];
   const count = (v: Verdict | 'all') => (v === 'all' ? results.length : results.filter((r) => r.verdict === v).length);
   const shown = results.filter((r) => filter === 'all' || r.verdict === filter).sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict]);
-  const reviewOf = (r: AuditResult) => (r.txn ? reviews[r.txn.id] : undefined);
+  // 검증 뒤 전표 값이나 판정이 바뀌었으면 완료로 치지 않고 '재검증 필요'로 보여 준다
+  const rawReview = (r: AuditResult) => (r.txn ? reviews[r.txn.id] : undefined);
+  const reviewOf = (r: AuditResult) => { const rv = rawReview(r); return rv && rv.sig === txnSig(r.txn!) && rv.verdict === r.verdict ? rv : undefined; };
+  const stale = (r: AuditResult) => !!rawReview(r) && !reviewOf(r);
+  const readingOf = (voucherNo: string) => files.some((f) => f.voucherNo === voucherNo && f.units.some((u) => !scans[u.id] || scans[u.id] === 'pending'));
   const unconfirmed = results.filter((r) => r.txn && !reviewOf(r)).length;
   const reading = Object.values(scans).filter((s) => s === 'pending').length;
   const cur = results.find((r) => r.id === sel) ?? null;
@@ -154,7 +160,7 @@ export default function AdminAudit() {
       부가세_전표: r.txn?.vat ?? '', 부가세_영수증: r.receipt?.vat ?? '',
       권장수정: r.recommendations.map((x) => `${x.rowNo} ${x.column} ${x.from}→${x.to}`).join(' / '),
       영수증위치: r.receipt ? `${r.receipt.fileName} ${r.receipt.location}` : '',
-      검증: reviewOf(r) ? '완료' : '미확인', 검증자: reviewOf(r)?.reviewer ?? '', 검증일시: reviewOf(r)?.reviewedAt.slice(0, 16).replace('T', ' ') ?? '', 메모: reviewOf(r)?.memo ?? '',
+      검증: reviewOf(r) ? '완료' : '미확인', 검증자: reviewOf(r)?.reviewer ?? '', 검증일시: kst(reviewOf(r)?.reviewedAt), 메모: reviewOf(r)?.memo ?? '',
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), '검증결과');
@@ -168,7 +174,7 @@ export default function AdminAudit() {
         <div className="title-row">
           <h1>전표 검증</h1>
           <div className="row gap">
-            <button className="btn btn-secondary" onClick={() => ledgerRef.current?.click()}><Icon name="upload" size={18} />{ledger ? '전표 다시 불러오기' : 'ERP 전표 엑셀'}</button>
+            <button className="btn btn-secondary" disabled={!!busy} onClick={() => ledgerRef.current?.click()}><Icon name="upload" size={18} />{ledger ? '전표 다시 불러오기' : 'ERP 전표 엑셀'}</button>
             <button className="btn btn-primary" disabled={!ledger || !!busy} onClick={() => filesRef.current?.click()}><Icon name="upload" size={18} />{busy || '영수증 원본 파일'}</button>
             <button className="btn btn-secondary" disabled={!results.length} onClick={exportXlsx}><Icon name="download" size={18} />결과 다운로드</button>
           </div>
@@ -204,14 +210,14 @@ export default function AdminAudit() {
                           <td className="r">{r.txn ? won(r.txn.total) : '—'}</td>
                           <td className="r">{r.receipt?.total != null ? won(r.receipt.total) : '—'}</td>
                           <td className="small">{reasonText(r) || '—'}</td>
-                          <td className="nowrap">{reviewOf(r) ? <span className="badge badge-success">완료</span> : <span className="muted small">미확인</span>}</td>
+                          <td className="nowrap">{reviewOf(r) ? <span className="badge badge-success">완료</span> : stale(r) ? <span className="badge badge-warning">재검증</span> : <span className="muted small">미확인</span>}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 )}
               </section>
-              {cur && <Detail key={cur.id} r={cur} unit={unitOf(cur.receipt?.unitId)} rv={reviewOf(cur)} onReview={(s, m) => review(cur, s, m)} onClose={() => setSel(null)} />}
+              {cur && <Detail key={cur.id} r={cur} unit={unitOf(cur.receipt?.unitId)} rv={reviewOf(cur)} stale={stale(cur)} reading={readingOf(cur.voucherNo)} onReview={(s, m) => review(cur, s, m)} onClose={() => setSel(null)} />}
             </div>
           </>
         )}
@@ -220,7 +226,7 @@ export default function AdminAudit() {
   );
 }
 
-function Detail({ r, unit, rv, onReview, onClose }: { r: AuditResult; unit?: Unit; rv?: TxnReview; onReview: (s: 'confirmed' | 'pending', memo: string) => void; onClose: () => void }) {
+function Detail({ r, unit, rv, stale, reading, onReview, onClose }: { r: AuditResult; unit?: Unit; rv?: TxnReview; stale: boolean; reading: boolean; onReview: (s: 'confirmed' | 'pending', memo: string) => void; onClose: () => void }) {
   const [memo, setMemo] = useState(rv?.memo ?? '');
   return (
     <section className="panel audit-detail">
@@ -249,11 +255,14 @@ function Detail({ r, unit, rv, onReview, onClose }: { r: AuditResult; unit?: Uni
       {r.txn && (
         <div className="mt review-box">
           <h3>재무팀 검증</h3>
-          {rv ? <p className="small">완료 · {rv.reviewer} · {rv.reviewedAt.slice(0, 16).replace('T', ' ')}{rv.memo ? ` · ${rv.memo}` : ''}</p> : <p className="muted small">아직 확인하지 않았습니다</p>}
+          {rv ? <p className="small">완료 · {rv.reviewer} · {kst(rv.reviewedAt)}{rv.memo ? ` · ${rv.memo}` : ''}</p>
+            : stale ? <p className="notice warning">검증한 뒤 전표 값이나 판정이 바뀌었습니다. 다시 확인해 주세요.</p>
+            : <p className="muted small">아직 확인하지 않았습니다</p>}
+          {reading && !rv && <p className="muted small">이 전표의 영수증을 아직 읽는 중이라 검증 완료를 누를 수 없습니다.</p>}
           <input className="input" placeholder="메모 (작성자에게 보입니다)" value={memo} maxLength={500} onChange={(e) => setMemo(e.target.value)} />
           <div className="row gap mt">
             {rv ? <button className="btn btn-secondary" onClick={() => onReview('pending', '')}>검증 취소</button>
-              : <button className="btn btn-primary" onClick={() => onReview('confirmed', memo)}>검증 완료</button>}
+              : <button className="btn btn-primary" disabled={reading} onClick={() => onReview('confirmed', memo)}>검증 완료</button>}
           </div>
         </div>
       )}

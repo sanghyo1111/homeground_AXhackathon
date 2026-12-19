@@ -172,3 +172,4 @@ table.checks td:last-child { width: 1%; white-space: nowrap; }
 .master-acc { padding: 12px 0; border-bottom: 1px solid var(--border, #e3e8ef); }
 .chip-input { border: 0; background: transparent; font: inherit; color: inherit; width: 7em; }
 .nowrap { white-space: nowrap; }
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }

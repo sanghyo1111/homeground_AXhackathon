@@ -143,10 +143,10 @@ export function groupLedger(rows: LedgerRow[]): LedgerVoucher[] {
     const sorted = [...list].sort((a, b) => a.rowNo.localeCompare(b.rowNo, undefined, { numeric: true }));
     const txns: LedgerTxn[] = [];
     let open: LedgerRow | null = null; // 부가세행을 아직 못 붙인 비용행
-    let payable: LedgerRow | null = null;
+    const payables: LedgerRow[] = [];
     const flush = () => { if (open) txns.push(txnOf(open, null)); open = null; };
     for (const r of sorted) {
-      if (isPayable(r.account)) { flush(); payable = r; continue; }
+      if (isPayable(r.account)) { flush(); payables.push(r); continue; }
       if (isVat(r.account)) {
         if (open && open.merchant === r.merchant && (!open.merchantBizNo || !r.merchantBizNo || open.merchantBizNo === r.merchantBizNo)) { txns.push(txnOf(open, r)); open = null; }
         else { flush(); txns.push(txnOf(null, r)); }
@@ -156,8 +156,8 @@ export function groupLedger(rows: LedgerRow[]): LedgerVoucher[] {
       open = r;
     }
     flush();
-    const p = payable as LedgerRow | null;
-    return { voucherNo, txns, payableTotal: p ? p.credit : null, payableRowNo: p ? p.rowNo : null, writer: sorted[0].writer, dept: sorted[0].dept };
+    // 미지급금이 여러 행으로 나뉘어 있으면 모두 더한다
+    return { voucherNo, txns, payableTotal: payables.length ? payables.reduce((s, p) => s + p.credit, 0) : null, payableRowNo: payables.map((p) => p.rowNo).join(', ') || null, writer: sorted[0].writer, dept: sorted[0].dept };
   });
 }
 
