@@ -20,7 +20,8 @@ function LedgerSection() {
   const done = lines.filter((l) => l.review).length;
   return (
     <section className="panel table-wrap mt">
-      <div className="row between"><h2>ERP 전표 검증 현황</h2><span className="muted small">검증 완료 {done} / {lines.length}건 (단위: 원)</span></div>
+      <div className="row between"><h2>재무팀 전표 검증 결과</h2><span className="muted small">검증 완료 {done} / {lines.length}건 (단위: 원)</span></div>
+      <p className="muted small">내가 기표한 ERP 전표의 법인카드 거래를 재무팀이 원본 증빙과 대조한 결과입니다. 앱으로 등록한 영수증 목록과는 별개입니다.</p>
       <table className="grid">
         <thead><tr><th>전표번호</th><th>결제일</th><th>거래처</th><th>계정</th><th className="r">결제금액</th><th>재무팀 검증</th></tr></thead>
         <tbody>

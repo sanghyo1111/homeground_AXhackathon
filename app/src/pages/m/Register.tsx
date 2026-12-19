@@ -4,7 +4,7 @@ import { api, imageUrl } from '../../lib/api';
 import { formatBizNo, isValidBizNo, normalizeBizNo } from '../../lib/bizno';
 import { finishFlow, takeFile } from '../../lib/flow';
 import { toCompressedDataUrl } from '../../lib/image';
-import { deriveTax, expenseOf, sumGap, won } from '../../lib/money';
+import { deriveTax, expenseOf, splitTax, sumGap, won } from '../../lib/money';
 import { extractRegion } from '../../lib/region';
 import { getRecent, getUser, rememberRecent } from '../../lib/session';
 import type { Account, Attendee, Extracted, Project, ReceiptFields } from '../../lib/types';
@@ -32,6 +32,7 @@ export default function Register() {
   const [ai, setAi] = useState<Extracted | null>(null);
   const [f, setF] = useState<ReceiptFields>(EMPTY);
   const [derived, setDerived] = useState<Key[]>([]);
+  const [auto, setAuto] = useState<{ keys: Key[]; notes: string[]; warn: string | null }>({ keys: [], notes: [], warn: null });
   const [confirmed, setConfirmed] = useState(false);
   const [attendees, setAttendees] = useState<Attendee[]>([{ type: 'employee', id: user.id, name: user.name, dept: user.dept, self: true }]);
   const [sheet, setSheet] = useState(false);
@@ -71,9 +72,20 @@ export default function Register() {
         setImg(res);
         setAi(res.fields);
         const base = { ...EMPTY, ...res.fields, exemptAmount: res.fields.exemptAmount ?? (res.fields.isOverseas ? null : 0) };
-        const d = deriveTax(base);
-        setDerived(d ? (['taxableSupplyAmount', 'vatAmount'] as Key[]).filter((k) => base[k] == null) : []);
-        setF(d ? { ...base, ...d } : base);
+        // 봉투값·면세 상품 자동 분리 (영수증에 따로 표시가 없어도 품목으로 판단)
+        const items = res.fields.items ?? [];
+        const sumOf = (k: string) => items.filter((i) => i.kind === k).reduce((s, i) => s + (i.amount ?? 0), 0);
+        const itemsTotal = items.length && items.every((i) => i.amount != null) ? items.reduce((s, i) => s + i.amount!, 0) : null;
+        const sp = base.isOverseas ? null : splitTax({ total: base.totalAmount, printedVat: base.vatAmount, printedExempt: res.fields.exemptAmount, bag: sumOf('bag'), exemptItems: sumOf('exempt'), itemsTotal, hasUnknown: (sumOf('bag') > 0 || sumOf('exempt') > 0) && items.some((i) => i.kind === 'unknown') });
+        if (sp && 'supply' in sp) {
+          setF({ ...base, taxableSupplyAmount: sp.supply, vatAmount: sp.vat, exemptAmount: sp.exempt + sp.bag });
+          setAuto({ keys: ['taxableSupplyAmount', 'vatAmount', 'exemptAmount'], notes: sp.notes, warn: null });
+        } else {
+          const d = deriveTax(base);
+          setDerived(d ? (['taxableSupplyAmount', 'vatAmount'] as Key[]).filter((k) => base[k] == null) : []);
+          setF(d ? { ...base, ...d } : base);
+          if (sp) setAuto({ keys: [], notes: [], warn: sp.skipped });
+        }
         if (res.fields.suggestedAccountCode && res.fields.suggestedSubCode) setPurpose({ accountCode: res.fields.suggestedAccountCode, subCode: res.fields.suggestedSubCode });
         setPhase('ready');
       } catch (e) {
@@ -86,6 +98,7 @@ export default function Register() {
   const set = <K extends Key>(k: K, v: ReceiptFields[K]) => {
     setF((p) => ({ ...p, [k]: v }));
     setDerived((d) => d.filter((x) => x !== k));
+    setAuto((a) => ({ ...a, keys: a.keys.filter((x) => x !== k) }));
     setConfirmed(false);
   };
 
@@ -109,7 +122,8 @@ export default function Register() {
     !confirmed && '영수증 원본과 입력 내용을 확인해 주세요',
   ].filter(Boolean) as string[];
 
-  const tag = (k: Key) => (derived.includes(k) ? <span className="badge badge-neutral">계산값</span>
+  const tag = (k: Key) => (auto.keys.includes(k) ? <span className="badge badge-info">자동 보정</span>
+    : derived.includes(k) ? <span className="badge badge-neutral">계산값</span>
     : unsure.has(k) ? <span className="badge badge-warning">확인 필요</span> : null);
 
   const submit = async () => {
@@ -134,7 +148,7 @@ export default function Register() {
         ...f, businessNumber: f.businessNumber ? normalizeBizNo(f.businessNumber) : null,
         employeeId: user.id, employeeName: user.name, dept: user.dept, imageFile: img.imageFile, imageHash: img.imageHash,
         expenseAmount: expense, region: f.isOverseas ? null : extractRegion(f.address), attendees,
-        accountCode: purpose.accountCode, subCode: purpose.subCode, projectCode: project, ai, editedFields: edited,
+        accountCode: purpose.accountCode, subCode: purpose.subCode, projectCode: project, ai, editedFields: edited, autoFixes: auto.notes,
       });
       Object.assign(stat, finishFlow());
       if (stat.elapsedMs) api.patchReceipt(saved.id, stat).catch(() => {});
@@ -212,8 +226,16 @@ export default function Register() {
           </div>
         ) : (
           <div className="form">
+            {auto.notes.length > 0 && (
+              <div className="notice info" role="status">
+                <strong>봉투값·면세 상품을 자동으로 나눴습니다</strong>
+                <ul className="tight">{auto.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+                <div className="chips">{f.items.filter((i) => i.kind === 'bag' || i.kind === 'exempt').map((i, n) => <span key={n} className="chip on small">{i.kind === 'bag' ? '봉투' : '면세'} · {i.name} {won(i.amount, true)}</span>)}</div>
+              </div>
+            )}
+            {auto.warn && <p className="notice warning">{auto.warn}</p>}
             <Field label="과세 공급가액" tag={tag('taxableSupplyAmount')}><AmountInput value={f.taxableSupplyAmount} onChange={(v) => set('taxableSupplyAmount', v)} invalid={!!gap} /></Field>
-            <Field label="면세금액" tag={tag('exemptAmount')}><AmountInput value={f.exemptAmount} onChange={(v) => set('exemptAmount', v)} invalid={!!gap} /></Field>
+            <Field label={auto.notes.some((n) => n.startsWith('봉투')) ? '면세금액 (봉투값 포함)' : '면세금액'} tag={tag('exemptAmount')}><AmountInput value={f.exemptAmount} onChange={(v) => set('exemptAmount', v)} invalid={!!gap} /></Field>
             <Field label="부가세" tag={tag('vatAmount')}><AmountInput value={f.vatAmount} onChange={(v) => set('vatAmount', v)} invalid={!!gap} /></Field>
             <Field label="결제금액" tag={tag('totalAmount')}><AmountInput value={f.totalAmount} onChange={(v) => set('totalAmount', v)} invalid={!!gap} /></Field>
             {!!gap && (
@@ -225,10 +247,6 @@ export default function Register() {
             <p className="muted small">결제금액 {won(f.totalAmount, true)} − 부가세 {won(f.vatAmount ?? 0, true)}</p>
           </div>
         )}
-        <label className="confirm">
-          <input type="checkbox" checked={confirmed} disabled={phase === 'reading'} onChange={(e) => setConfirmed(e.target.checked)} />
-          영수증 원본과 입력 내용을 확인했습니다.
-        </label>
       </section>
 
       <section className="panel">
@@ -290,7 +308,12 @@ export default function Register() {
       </section>
 
       <div className="m-bottom sticky">
-        {blockers.length > 0 && phase !== 'reading' && <p className="muted small center">{blockers[0]}</p>}
+        {/* 확인 체크는 제출 버튼 바로 위에: 화면 중간에 있으면 놓쳐서 '수정이 안 된다'고 느낀다 */}
+        <label className="confirm">
+          <input type="checkbox" checked={confirmed} disabled={phase === 'reading'} onChange={(e) => setConfirmed(e.target.checked)} />
+          영수증 원본과 입력 내용을 확인했습니다.
+        </label>
+        {blockers.filter((b) => !b.startsWith('영수증 원본과')).length > 0 && phase !== 'reading' && <p className="muted small center">{blockers.find((b) => !b.startsWith('영수증 원본과'))}</p>}
         <button className="btn btn-primary full" disabled={!!blockers.length || saving} onClick={submit}>{saving ? '저장하는 중' : editId ? '수정 저장' : '제출하기'}</button>
       </div>
 

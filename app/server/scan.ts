@@ -26,12 +26,14 @@ const ScanSchema = z.object({
     vat: num,
     exempt: num,
     other: num,
+    bagAmount: num,
+    exemptItemsAmount: num,
     canceled: z.boolean(),
     unreadable: z.array(z.string()),
   })),
 });
 export type ScanResult = z.infer<typeof ScanSchema>;
-export const SCAN_VERSION = `scan-v1:${MODEL}`;
+export const SCAN_VERSION = `scan-v2:${MODEL}`;
 
 const SYSTEM = `법인카드 사용 증빙 이미지에서 영수증(카드매출전표)을 모두 찾아, 인쇄된 값만 읽어 JSON으로 반환한다.
 - 한 이미지에 영수증이 여러 장이면 모두 receipts 배열에 넣는다. 영수증이 없으면(메모, 표지, 사진 등) 빈 배열.
@@ -44,11 +46,13 @@ const SYSTEM = `법인카드 사용 증빙 이미지에서 영수증(카드매�
 - vat: 부가세. 면세 영수증처럼 부가세가 0으로 인쇄돼 있으면 0.
 - exempt: 면세물품가액(인쇄된 경우).
 - other: 봉투값·보증금처럼 과세·면세 어디에도 포함되지 않은 금액이 따로 찍혀 있으면 그 합.
+- bagAmount: 품목 줄에 계산대에서 따로 청구한 종이봉투·비닐봉투·쇼핑백 값이 있으면 그 금액 합(따로 표시가 없어도 품목에서 찾는다. 상품 봉투 묶음·종량제봉투는 제외). 없으면 0, 품목 줄이 없으면 null.
+- exemptItemsAmount: 품목 줄 중 영수증 범례상 면세 표시가 붙었거나 가공하지 않은 농·축·수산물(쌀, 생채소, 생과일, 생고기, 생선, 계란 등)·도서처럼 면세가 명백한 품목 금액 합. 조리·가공식품은 제외. 애매하면 넣지 않는다. 없으면 0, 품목 줄이 없으면 null.
 - canceled: 승인취소·반품 영수증이면 true.
 - unreadable: 흐리거나 잘려서 확실히 읽지 못한 항목 이름(merchant,date,total,taxableSupply,vat 등).
 - 카드번호, 카드 소유자 이름은 절대 출력하지 않는다.`;
 
-const JSON_RULE = `\n\n반드시 다음 형태의 JSON만 출력한다(설명·코드블록 없이): {"receipts":[{"position":"","merchant":null,"bizNo":null,"date":null,"time":null,"approvalNo":null,"total":null,"taxableSupply":null,"vat":null,"exempt":null,"other":null,"canceled":false,"unreadable":[]}]}`;
+const JSON_RULE = `\n\n반드시 다음 형태의 JSON만 출력한다(설명·코드블록 없이): {"receipts":[{"position":"","merchant":null,"bizNo":null,"date":null,"time":null,"approvalNo":null,"total":null,"taxableSupply":null,"vat":null,"exempt":null,"other":null,"bagAmount":null,"exemptItemsAmount":null,"canceled":false,"unreadable":[]}]}`;
 
 async function scanLocal(base64: string): Promise<ScanResult> {
   const res = await client.messages.create({

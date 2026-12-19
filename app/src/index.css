@@ -173,3 +173,6 @@ table.checks td:last-child { width: 1%; white-space: nowrap; }
 .chip-input { border: 0; background: transparent; font: inherit; color: inherit; width: 7em; }
 .nowrap { white-space: nowrap; }
 fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
+.notice.info { background: var(--info-bg); color: var(--info-fg); }
+.notice ul.tight { margin: 4px 0 6px; padding-left: 18px; }
+.chip.small { font-size: 13px; }

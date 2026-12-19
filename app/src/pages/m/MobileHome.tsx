@@ -16,7 +16,6 @@ export default function MobileHome() {
   const [all, setAll] = useState(false);
 
   const [ledger, setLedger] = useState<{ id: string; voucherNo: string; date: string | null; merchant: string; total: number; review: { verdict: string; reviewer: string; memo: string } | null }[]>([]);
-  const [showLedger, setShowLedger] = useState(false);
   useEffect(() => {
     api.receipts(user.id).then((r) => setRecent([...r].sort((a, b) => (b.transactionDate ?? '').localeCompare(a.transactionDate ?? '') || b.createdAt.localeCompare(a.createdAt)))).catch(() => setRecent([]));
     fetch('/api/my-ledger').then((r) => (r.ok ? r.json() : [])).then(setLedger).catch(() => {});
@@ -48,33 +47,17 @@ export default function MobileHome() {
                   </div>
                   <div className="r">
                     <div className="num strong">{won(r.totalAmount)}{r.currency === 'KRW' ? '원' : ` ${r.currency}`}</div>
-                    <span className={`badge ${r.review.status === 'confirmed' ? 'badge-success' : 'badge-info'}`}>{r.review.status === 'confirmed' ? '검증 완료' : '제출'}</span>
+                    {(() => { // 이 영수증과 같은 날짜·금액의 ERP 전표 거래가 재무팀 검증을 받았으면 그 판정을 보여 준다
+                      const l = ledger.find((x) => x.review && x.date === r.transactionDate && x.total === r.totalAmount);
+                      return l?.review ? <span className={`badge ${l.review.verdict === 'match' ? 'badge-success' : l.review.verdict === 'mismatch' ? 'badge-danger' : 'badge-warning'}`}>전표 {VERDICT[l.review.verdict]}</span>
+                        : <span className={`badge ${r.review.status === 'confirmed' ? 'badge-success' : 'badge-info'}`}>{r.review.status === 'confirmed' ? '검증 완료' : '제출'}</span>;
+                    })()}
                   </div>
                 </li>
               ))}
             </ul>
           )}
       </section>
-
-      {ledger.length > 0 && (
-        <section className="panel">
-          <div className="row between">
-            <h2>ERP 전표 검증</h2>
-            <button className="link" onClick={() => setShowLedger((x) => !x)}>{showLedger ? '접기' : `${ledger.filter((l) => l.review).length}/${ledger.length}건 완료 · 보기`}</button>
-          </div>
-          {showLedger && (
-            <ul className="m-list">
-              {ledger.map((l) => (
-                <li key={l.id}>
-                  <div className="grow"><div className="m-list-title">{l.merchant}</div><div className="muted small">{dot(l.date ?? '')} · {l.voucherNo}{l.review?.memo ? ` · ${l.review.memo}` : ''}</div></div>
-                  <div className="r"><div className="num strong">{won(l.total)}원</div>
-                    <span className={`badge ${l.review ? (l.review.verdict === 'match' ? 'badge-success' : l.review.verdict === 'mismatch' ? 'badge-danger' : 'badge-warning') : 'badge-info'}`}>{l.review ? VERDICT[l.review.verdict] : '검증 대기'}</span></div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
 
       <div className="m-bottom">
         <button className="btn btn-secondary full" onClick={() => { markStart(); albumRef.current?.click(); }}><Icon name="image" />앨범에서 선택</button>

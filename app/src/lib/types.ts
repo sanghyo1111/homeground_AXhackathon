@@ -2,7 +2,7 @@ export type Attendee =
   | { type: 'employee'; id: string; name: string; dept: string; self?: boolean }
   | { type: 'external'; name: string; org: string };
 
-export interface ExtractedItem { name: string; nameKo: string | null; amount: number | null }
+export interface ExtractedItem { name: string; nameKo: string | null; amount: number | null; kind?: 'taxable' | 'exempt' | 'bag' | 'unknown' }
 
 export interface ReceiptFields {
   isOverseas: boolean;
@@ -32,6 +32,7 @@ export interface Extracted extends ReceiptFields {
 export interface Review { status: 'pending' | 'confirmed'; reviewer?: string; reviewedAt?: string; memo?: string; voucherSig?: string; seenAt?: string }
 
 export interface Receipt extends ReceiptFields {
+  autoFixes?: string[]; // 봉투값·면세 자동 분리 내역
   id: string;
   createdAt: string;
   employeeId: string;
