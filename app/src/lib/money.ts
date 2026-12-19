@@ -37,3 +37,6 @@ export function deriveTax(r: ReceiptFields): { taxableSupplyAmount: number; vatA
   if (vat < 0 || supply < 0) return null;
   return { taxableSupplyAmount: supply, vatAmount: vat };
 }
+
+/** 서버는 UTC(ISO)로 저장, 화면은 한국 시간으로 'YYYY-MM-DD HH:mm' */
+export const kst = (iso?: string | null) => (iso ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) : '');

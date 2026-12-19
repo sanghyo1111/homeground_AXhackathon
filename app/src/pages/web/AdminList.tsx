@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { exportReceipts, rangeFilename } from '../../lib/excel';
-import { dot, signed, won } from '../../lib/money';
+import { dot, kst, signed, won } from '../../lib/money';
 import { STATUS_BADGE, STATUS_LABEL, isConfirmed, type Status } from '../../lib/reconcile';
 import { saveQueue, useAdminData } from '../../lib/useAdminData';
 import { Icon } from '../../components/Icon';
@@ -37,7 +37,7 @@ export default function AdminList() {
           <h1>영수증 검증</h1>
           <button className="btn btn-secondary" disabled={!list.length} onClick={() => exportReceipts(list.map((x) => x.r), accounts, projects, rangeFilename('검증결과', list.map((x) => x.r.transactionDate)), (r) => {
             const a = rows.find((x) => x.r.id === r.id)!.a;
-            return { 대사결과: STATUS_LABEL[a.status], ERP전표번호: a.match.voucher?.voucherNo ?? '', 'ERP-영수증 차액': a.gap ?? '', 사유: a.reasons.join(' / '), 검증: isConfirmed(r, a) ? `확인(${r.review.reviewer} ${r.review.reviewedAt?.slice(0, 16).replace('T', ' ')})` : '미확인', 검토메모: r.review.memo ?? '' };
+            return { 대사결과: STATUS_LABEL[a.status], ERP전표번호: a.match.voucher?.voucherNo ?? '', 'ERP-영수증 차액': a.gap ?? '', 사유: a.reasons.join(' / '), 검증: isConfirmed(r, a) ? `확인(${r.review.reviewer} ${kst(r.review.reviewedAt)})` : '미확인', 검토메모: r.review.memo ?? '' };
           })}><Icon name="download" size={18} />검증결과 다운로드</button>
         </div>
         {!loading && !error && <ClosingPanel rows={rows} vouchers={vouchers} open={(id) => { saveQueue([id]); nav(`/admin/${id}`); }} />}
