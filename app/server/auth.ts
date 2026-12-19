@@ -6,6 +6,8 @@ export interface User { id: string; name: string; dept: string; position: string
 
 // ponytail: 시연용으로 모든 계정의 초기 비밀번호를 APP_PASSWORD 하나로 둔다. 실제 도입 시 사내 SSO·개인 비밀번호로 교체
 const PASSWORD = process.env.APP_PASSWORD ?? '';
+// 재무팀(관리자)은 별도 비밀번호: 사원 공용 비밀번호로 관리자 계정에 들어가지 못하게
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? '';
 const SECRET = process.env.SESSION_SECRET || randomBytes(32).toString('hex'); // 미설정이면 재시작 때 세션이 풀린다
 const TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_FAILS = 8;
@@ -67,7 +69,8 @@ export function login(req: IncomingMessage, res: ServerResponse, id: unknown, pa
   const key = typeof id === 'string' ? id.trim() : '';
   const byName = key ? directory().filter((x) => x.name === key) : [];
   const user = key ? userOf(key.toUpperCase()) ?? (byName.length === 1 ? userOf(byName[0].id) : null) : null;
-  const pwOk = !!PASSWORD && typeof password === 'string' && timingSafeEqual(hash(password), hash(PASSWORD));
+  const want = user?.role === 'admin' && ADMIN_PASSWORD ? ADMIN_PASSWORD : PASSWORD;
+  const pwOk = !!want && typeof password === 'string' && timingSafeEqual(hash(password), hash(want));
   if (!user || !pwOk) {
     const fresh = !f || now - f.since > LOCK_MS;
     const n = (fresh ? 0 : f!.n) + 1;

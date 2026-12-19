@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { extractReceipt } from './claude.ts';
 import { login, logout, sessionOf, setDirectory } from './auth.ts';
 import { scanImage, SCAN_VERSION, LOCAL } from './scan.ts';
+import { vatGap } from '../src/lib/money.ts';
 import { erpEnabled, orgPeople, cachedOrg, keepOrgFresh, searchProjects, expenseAccounts, vehicles } from './erp.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -75,6 +76,7 @@ const etag = (v: unknown) => `"${sha(Buffer.from(JSON.stringify(v))).slice(0, 16
 const txnSig = (t: any) => [t.date, t.total, t.supply, t.vat, t.bizNo].join('|');
 const findTxn = (id: string) => (auditSession.read()?.ledger ?? []).flatMap((v: any) => v.txns).find((t: any) => t.id === id);
 /** 등록·수정 공통 검증: 날짜, 금액 합계, 기준정보 존재, 본인 동반. 통과하면 null */
+const EDITABLE_KEYS = Object.fromEntries(['transactionDate', 'merchantName', 'totalAmount', 'vatAmount', 'accountCode', 'subCode', 'projectCode', 'businessNumber', 'approvalNumber', 'transactionTime', 'taxableSupplyAmount', 'exemptAmount', 'address', 'region', 'vehicle', 'attendees'].map((k) => [k, true]));
 function receiptProblem(m: any, meId: string): string | null {
   if (m.transactionDate != null && !isDate(m.transactionDate)) return '결제일자가 올바르지 않습니다';
   if (m.transactionTime != null && !isTime(m.transactionTime)) return '결제시각이 올바르지 않습니다';
@@ -87,6 +89,9 @@ function receiptProblem(m: any, meId: string): string | null {
   if (m.accountCode && !acc?.subs.some((s: any) => s.code === m.subCode)) return '사용목적이 기준정보에 없습니다. 다시 선택해 주세요';
   if (m.projectCode && !projects.read().some((p: any) => p.code === m.projectCode)) return '프로젝트가 기준정보에 없습니다. 다시 선택해 주세요';
   if (!Array.isArray(m.attendees) || !m.attendees.some((a: any) => a?.type === 'employee' && a.id === meId)) return '동반인원에 본인이 있어야 합니다';
+  // 오차 0원(재무팀 확인): 국내 영수증은 금액 4칸이 다 있고, 부가세가 표준 계산법 중 하나와 정확히 같아야 한다
+  if (m.totalAmount == null || m.taxableSupplyAmount == null || m.vatAmount == null) return '결제금액·과세 공급가액·부가세를 모두 입력해 주세요 (없으면 0)';
+  if (vatGap(m) !== 0) return '부가세가 과세 공급가액과 맞지 않습니다. 영수증 원본을 확인해 주세요';
   return null;
 }
 const expenseOf = (m: any) => (m.totalAmount == null ? null : m.totalAmount - (m.vatAmount ?? 0));
@@ -266,10 +271,10 @@ const routes: [string, RegExp, Handler][] = [
     if (!body.imageFile) return send(res, 400, { error: '영수증 사진이 필요합니다' });
     if ((owners.read() as any)[body.imageFile] !== me.id) return send(res, 403, { error: '본인이 올린 영수증 사진만 등록할 수 있습니다' });
     Object.assign(body, { employeeId: me.id, employeeName: me.name, dept: me.dept }); // 등록자는 로그인한 본인
+    await ensureProject(body.projectCode); // 외부 호출은 목록을 읽기 전에(그사이 다른 저장을 덮지 않게)
     const all = receipts.read();
     // 카드번호·소유자 계열 필드는 저장하지 않는다 (주최측 지침)
     const clean = Object.fromEntries(Object.entries(body).filter(([k]) => !/card|owner|holder/i.test(k)));
-    await ensureProject(clean.projectCode);
     const problem = receiptProblem(clean, me.id);
     if (problem) return send(res, 400, { error: problem });
     const rec = { ...clean, expenseAmount: expenseOf(clean), id: `R${Date.now().toString(36).toUpperCase()}${randomUUID().slice(0, 4).toUpperCase()}`, createdAt: new Date().toISOString(), review: { status: 'pending' } };
@@ -279,10 +284,13 @@ const routes: [string, RegExp, Handler][] = [
   ['PATCH', /^\/api\/receipts\/([\w-]+)$/, async (req, res, _u, [id]) => {
     const me = sessionOf(req)!;
     const raw = await readJson(req);
+    await ensureProject(raw.projectCode); // 외부 호출은 목록을 읽기 전에(그사이 다른 저장을 덮지 않게)
     const all = receipts.read();
     const idx = all.findIndex((r: any) => r.id === id);
-    if (idx < 0) return send(res, 404, { error: '영수증을 찾을 수 없습니다' });
-    const body: Record<string, unknown> = Object.fromEntries(Object.entries(raw).filter(([k]) => ['elapsedMs', 'tapCount'].includes(k)));
+    // 사원은 본인 영수증만: 남의 것은 있는지도 알려 주지 않는다
+    if (idx < 0 || (me.role !== 'admin' && all[idx].employeeId !== me.id)) return send(res, 404, { error: '영수증을 찾을 수 없습니다' });
+    const body: Record<string, unknown> = Object.fromEntries(Object.entries(raw).filter(([k]) => ['elapsedMs', 'tapCount'].includes(k) && Number.isInteger(raw[k]) && raw[k] >= 0));
+    if (raw.review === undefined && !Object.keys(raw).some((k) => k in EDITABLE_KEYS) && !Object.keys(body).length) return send(res, 400, { error: '바꿀 내용이 없습니다' });
     if (raw.review !== undefined) { // 검증 처리는 재무팀만, 검증자는 서버가 기록
       if (me.role !== 'admin') return send(res, 403, { error: '검증은 재무팀만 할 수 있습니다' });
       const st = raw.review?.status;
@@ -323,7 +331,6 @@ const routes: [string, RegExp, Handler][] = [
       const total = (body.totalAmount ?? all[idx].totalAmount) as number | null;
       const vat = (body.vatAmount ?? all[idx].vatAmount) as number | null;
       if (total != null && vat != null && vat > total) return send(res, 400, { error: '부가세가 결제금액보다 클 수 없습니다' });
-      await ensureProject(body.projectCode);
       const problem = receiptProblem({ ...all[idx], ...body }, me.id);
       if (problem) return send(res, 400, { error: problem });
       body.expenseAmount = expenseOf({ ...all[idx], ...body });

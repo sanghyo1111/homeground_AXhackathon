@@ -119,7 +119,7 @@ export default function Register() {
   const blockers = [
     f.isOverseas && '해외 영수증은 등록 대상이 아닙니다',
     !img && '영수증 사진 업로드가 끝나지 않았습니다',
-    !f.merchantName && '거래처를 입력해 주세요',
+    !f.merchantName?.trim() && '거래처를 입력해 주세요',
     !f.isOverseas && !f.businessNumber && '사업자등록번호를 입력해 주세요',
     bizBad && '사업자등록번호가 올바르지 않습니다. 원본과 대조해 주세요',
     f.receiptType.includes('신용카드') && !f.approvalNumber && '승인번호를 입력해 주세요 (카드전표 하단)',
@@ -133,8 +133,13 @@ export default function Register() {
   ].filter(Boolean) as string[];
 
   // AI 인식과 다른 칸: 사용자가 값을 넣었고, AI도 읽었고, 둘이 다를 때만
-  const norm = (k: Key, v: unknown) => (v == null || v === '' ? null : k === 'merchantName' ? String(v).replace(/\s/g, '') : ['businessNumber', 'approvalNumber'].includes(k) ? String(v).replace(/\D/g, '') : v);
-  const differs = (k: Key) => !editId && expect[k] != null && norm(k, f[k]) != null && norm(k, f[k]) !== norm(k, expect[k]);
+  const norm = (k: Key, v: unknown) => (v == null || String(v).trim() === '' ? null
+    : k === 'merchantName' ? String(v).replace(/\s/g, '')
+    : k === 'businessNumber' ? String(v).replace(/\D/g, '')
+    : k === 'approvalNumber' ? String(v).replace(/[\s-]/g, '').toUpperCase() : v);
+  // 면세금액은 비워 두면 0으로 계산되므로, 금액을 입력하기 시작했으면 빈칸도 0으로 보고 비교한다
+  const userVal = (k: Key) => (k === 'exemptAmount' && f.exemptAmount == null && f.totalAmount != null ? 0 : norm(k, f[k]));
+  const differs = (k: Key) => !editId && expect[k] != null && userVal(k) != null && userVal(k) !== norm(k, expect[k]);
   const diffKeys = CHECK.filter(differs);
   const diffMsg = (k: Key) => (differs(k) ? 'AI 인식과 다릅니다. 한번 더 확인해 주세요.' : undefined);
 
