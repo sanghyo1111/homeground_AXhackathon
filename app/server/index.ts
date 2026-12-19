@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const DATA = join(ROOT, 'data');
+const DATA = process.env.DATA_DIR || join(ROOT, 'data'); // 시연 녹화용으로 따로 둘 수 있게
 const UPLOADS = join(DATA, 'uploads');
 mkdirSync(UPLOADS, { recursive: true });
 const PORT = Number(process.env.PORT ?? 8787);
