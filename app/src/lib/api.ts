@@ -11,6 +11,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   employees: (q = '') => req<Employee[]>(`/api/employees?q=${encodeURIComponent(q)}`),
   projects: () => req<Project[]>('/api/projects'),
+  erpProjects: (q: string) => req<(Project & { done: boolean })[]>(`/api/erp/projects?q=${encodeURIComponent(q)}`),
+  vehicles: () => req<{ plate: string; model: string; type: string }[]>('/api/erp/vehicles'),
+  syncAccounts: () => req<Account[]>('/api/accounts/sync-erp', { method: 'POST' }),
   accounts: () => req<Account[]>('/api/accounts'),
   vouchers: () => req<Voucher[]>('/api/erp-vouchers'),
   putVouchers: (v: Voucher[]) => req<{ count: number }>('/api/erp-vouchers', { method: 'PUT', body: JSON.stringify(v) }),
