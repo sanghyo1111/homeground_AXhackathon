@@ -33,6 +33,7 @@ export interface Review { status: 'pending' | 'confirmed'; reviewer?: string; re
 
 export interface Receipt extends ReceiptFields {
   autoFixes?: string[]; // 봉투값·면세 자동 분리 내역
+  vehicle?: string | null; // 유류·주차·통행료일 때 ERP 차량 번호
   id: string;
   createdAt: string;
   employeeId: string;

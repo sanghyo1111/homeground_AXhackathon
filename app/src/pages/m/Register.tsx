@@ -12,6 +12,7 @@ import { AmountInput } from '../../components/AmountInput';
 import { AttendeeSheet, attendeeKey } from '../../components/AttendeeSheet';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
+import { ProjectPicker } from '../../components/ProjectPicker';
 
 const EMPTY: ReceiptFields = {
   isOverseas: false, currency: 'KRW', receiptType: '신용카드매출전표', merchantName: null, merchantNameKo: null, businessNumber: null,
@@ -40,12 +41,15 @@ export default function Register() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [purpose, setPurpose] = useState({ accountCode: '', subCode: '' });
   const [project, setProject] = useState('');
+  const [vehicle, setVehicle] = useState('');
+  const [cars, setCars] = useState<{ plate: string; model: string; type: string }[]>([]);
   const [zoom, setZoom] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     api.accounts().then(setAccounts).catch(() => toast('계정과목을 불러오지 못했습니다', 'danger'));
     api.projects().then(setProjects).catch(() => toast('프로젝트를 불러오지 못했습니다', 'danger'));
+    api.vehicles().then(setCars).catch(() => {}); // 차량 목록은 선택 사항
     if (editId) {
       api.receipts().then((all) => {
         const r = all.find((x) => x.id === editId);
@@ -58,6 +62,7 @@ export default function Register() {
         setAttendees(r.attendees.length ? r.attendees : attendees);
         setPurpose({ accountCode: r.accountCode, subCode: r.subCode });
         setProject(r.projectCode);
+        setVehicle(r.vehicle ?? '');
         setPhase('ready');
       }).catch((e) => { setFailMsg((e as Error).message); setPhase('failed'); });
       return;
@@ -134,7 +139,7 @@ export default function Register() {
         await api.patchReceipt(editId, {
           merchantName: f.merchantName, transactionDate: f.transactionDate, transactionTime: f.transactionTime, approvalNumber: f.approvalNumber,
           businessNumber: f.businessNumber ? normalizeBizNo(f.businessNumber) : null, totalAmount: f.totalAmount, taxableSupplyAmount: f.taxableSupplyAmount,
-          exemptAmount: f.exemptAmount, vatAmount: f.vatAmount, attendees, accountCode: purpose.accountCode, subCode: purpose.subCode, projectCode: project,
+          exemptAmount: f.exemptAmount, vatAmount: f.vatAmount, attendees, accountCode: purpose.accountCode, subCode: purpose.subCode, projectCode: project, vehicle: carUse ? vehicle || null : null,
         });
         toast('수정했습니다');
         nav(`/m/receipts/${editId}`, { replace: true });
@@ -148,7 +153,7 @@ export default function Register() {
         ...f, businessNumber: f.businessNumber ? normalizeBizNo(f.businessNumber) : null,
         employeeId: user.id, employeeName: user.name, dept: user.dept, imageFile: img.imageFile, imageHash: img.imageHash,
         expenseAmount: expense, region: f.isOverseas ? null : extractRegion(f.address), attendees,
-        accountCode: purpose.accountCode, subCode: purpose.subCode, projectCode: project, ai, editedFields: edited, autoFixes: auto.notes,
+        accountCode: purpose.accountCode, subCode: purpose.subCode, projectCode: project, vehicle: carUse ? vehicle || null : null, ai, editedFields: edited, autoFixes: auto.notes,
       });
       Object.assign(stat, finishFlow());
       if (stat.elapsedMs) api.patchReceipt(saved.id, stat).catch(() => {});
@@ -162,6 +167,8 @@ export default function Register() {
   };
 
   const acc = accounts.find((a) => a.code === purpose.accountCode);
+  const selSubName = acc?.subs.find((s) => s.code === purpose.subCode)?.name ?? '';
+  const carUse = /유류|주유|주차|통행|차량/.test(selSubName);
   const subName = (code: string, sub: string) => {
     const a = accounts.find((x) => x.code === code);
     return a ? `${a.name} / ${a.subs.find((s) => s.code === sub)?.name ?? ''}` : '';
@@ -301,10 +308,16 @@ export default function Register() {
             {recent.projects.map((c) => <button key={c} className={`chip ${project === c ? 'on' : ''}`} onClick={() => setProject(c)}>{projects.find((p) => p.code === c)?.name ?? c}</button>)}
           </div>
         )}
-        <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="프로젝트">
-          <option value="">프로젝트 선택</option>
-          {projects.map((p) => <option key={p.code} value={p.code}>{p.code} {p.name}</option>)}
-        </select>
+        <ProjectPicker value={project} known={projects} onChange={(p) => { setProject(p.code); setProjects((all) => (all.some((x) => x.code === p.code) ? all : [...all, { code: p.code, name: p.name }])); }} />
+        {carUse && (
+          <>
+            <h2 className="mt">차량</h2>
+            <select className="input" value={vehicle} onChange={(e) => setVehicle(e.target.value)} aria-label="차량">
+              <option value="">차량 선택 (회사 차량이 아니면 비워 두세요)</option>
+              {cars.map((v) => <option key={v.plate} value={v.plate}>{v.plate} · {v.model} ({v.type})</option>)}
+            </select>
+          </>
+        )}
       </section>
 
       <div className="m-bottom sticky">

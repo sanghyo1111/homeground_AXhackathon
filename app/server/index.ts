@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { extractReceipt } from './claude.ts';
 import { login, logout, sessionOf, setDirectory } from './auth.ts';
 import { scanImage, SCAN_VERSION, LOCAL } from './scan.ts';
+import { erpEnabled, orgPeople, searchProjects, expenseAccounts, vehicles } from './erp.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -33,6 +34,14 @@ const accounts = store('accounts.json', seed('accounts.json'));
 const employees = store('employees.json', seed('employees.json'));
 setDirectory(() => employees.read());
 const projects = store('projects.json', seed('projects.json'));
+// 주최측 ERP 계정과목을 기준정보로: 데이터 폴더에 accounts.json 이 아직 없을 때만(재무팀 수정본을 덮지 않는다)
+if (erpEnabled() && !existsSync(join(DATA, 'accounts.json'))) expenseAccounts().then((a) => accounts.write(a)).catch((e) => console.error('ERP 계정과목 동기화 실패', e.message));
+/** ERP 프로젝트 번호면 기준정보에 넣어 둔다(목록·표시용 이름). 이미 있거나 ERP에 없으면 그대로 */
+async function ensureProject(code: unknown) {
+  if (typeof code !== 'string' || !code || !erpEnabled() || projects.read().some((p: any) => p.code === code)) return;
+  const hit = (await searchProjects(code).catch(() => [])).find((p) => p.code === code);
+  if (hit) projects.write([...projects.read(), { code: hit.code, name: hit.name }]);
+}
 const auditFiles = store('audit-files.json', {});   // 파일 해시 → 이미지 단위 목록
 const auditScans = store('audit-scans.json', {});   // 모델+이미지 해시 → 판독 결과
 const auditSession = store('audit-session.json', null); // 전표 검증 화면에 올린 전표·영수증 파일
@@ -185,10 +194,25 @@ const routes: [string, RegExp, Handler][] = [
         review: reviews[t.id]?.sig === txnSig(t) ? reviews[t.id] : null })));
     send(res, 200, txns);
   }],
-  ['GET', /^\/api\/employees$/, (_q, res, url) => {
+  ['GET', /^\/api\/employees$/, async (_q, res, url) => {
     const q = (url.searchParams.get('q') ?? '').trim();
-    const all = employees.read();
-    send(res, 200, q ? all.filter((e: any) => e.name.includes(q) || e.dept.includes(q) || e.id.includes(q)) : all);
+    // 앱 계정 + ERP 조직도(이름·부서). 조직도에 같은 이름·부서가 있으면 앱 계정을 우선
+    const own = employees.read();
+    const org = await orgPeople().catch(() => []);
+    const all = [...own, ...org.filter((o) => !own.some((e: any) => e.name === o.name && e.dept === o.dept))];
+    const hits = q ? all.filter((e: any) => e.name.includes(q) || e.dept.includes(q) || e.id.includes(q)) : all;
+    send(res, 200, hits.slice(0, 200));
+  }],
+  ['GET', /^\/api\/erp\/projects$/, async (_q, res, url) => {
+    const q = (url.searchParams.get('q') ?? '').trim();
+    if (q.length < 2 || q.length > 50) return send(res, 400, { error: '검색어는 2~50자로 입력해 주세요' });
+    try { send(res, 200, await searchProjects(q)); } catch { send(res, 502, { error: 'ERP 프로젝트 검색에 실패했습니다. 잠시 후 다시 시도해 주세요' }); }
+  }],
+  ['GET', /^\/api\/erp\/vehicles$/, async (_q, res) => {
+    try { send(res, 200, await vehicles()); } catch { send(res, 502, { error: 'ERP 차량 목록을 불러오지 못했습니다' }); }
+  }],
+  ['POST', /^\/api\/accounts\/sync-erp$/, async (_q, res) => {
+    try { const a = await expenseAccounts(); accounts.write(a); res.setHeader('etag', etag(a)); send(res, 200, a); } catch { send(res, 502, { error: 'ERP 계정과목을 불러오지 못했습니다' }); }
   }],
   ['GET', /^\/api\/projects$/, (_q, res) => { const v = projects.read(); res.setHeader('etag', etag(v)); send(res, 200, v); }],
   // 프로젝트 목록 관리(재무팀): 코드는 영문·숫자·하이픈, 이름 1~60자, 코드 중복 금지
@@ -243,6 +267,7 @@ const routes: [string, RegExp, Handler][] = [
     const all = receipts.read();
     // 카드번호·소유자 계열 필드는 저장하지 않는다 (주최측 지침)
     const clean = Object.fromEntries(Object.entries(body).filter(([k]) => !/card|owner|holder/i.test(k)));
+    await ensureProject(clean.projectCode);
     const problem = receiptProblem(clean, me.id);
     if (problem) return send(res, 400, { error: problem });
     const rec = { ...clean, expenseAmount: expenseOf(clean), id: `R${Date.now().toString(36).toUpperCase()}${randomUUID().slice(0, 4).toUpperCase()}`, createdAt: new Date().toISOString(), review: { status: 'pending' } };
@@ -272,8 +297,8 @@ const routes: [string, RegExp, Handler][] = [
       merchantName: (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 100,
       totalAmount: (v) => Number.isInteger(v) && (v as number) >= 0,
       vatAmount: (v) => Number.isInteger(v) && (v as number) >= 0,
-      accountCode: (v) => typeof v === 'string' && v.length <= 20,
-      subCode: (v) => typeof v === 'string' && v.length <= 20,
+      accountCode: (v) => typeof v === 'string' && v.length <= 30,
+      subCode: (v) => typeof v === 'string' && v.length <= 30,
       projectCode: (v) => typeof v === 'string' && v.length <= 30,
       businessNumber: (v) => v === null || (typeof v === 'string' && /^\d{10}$/.test(v)),
       approvalNumber: (v) => v === null || (typeof v === 'string' && v.length <= 30),
@@ -282,6 +307,7 @@ const routes: [string, RegExp, Handler][] = [
       exemptAmount: (v) => v === null || (Number.isInteger(v) && (v as number) >= 0),
       address: (v) => v === null || (typeof v === 'string' && v.length <= 200),
       region: (v) => v === null || (typeof v === 'string' && v.length <= 30),
+      vehicle: (v) => v === null || (typeof v === 'string' && v.length <= 20),
       attendees: (v) => Array.isArray(v) && v.length >= 1 && v.length <= 50 && v.every((a: any) =>
         (a?.type === 'employee' && typeof a.id === 'string' && typeof a.name === 'string') || (a?.type === 'external' && typeof a.name === 'string' && a.name.length <= 40 && typeof a.org === 'string' && a.org.length <= 60)),
     };
@@ -295,6 +321,7 @@ const routes: [string, RegExp, Handler][] = [
       const total = (body.totalAmount ?? all[idx].totalAmount) as number | null;
       const vat = (body.vatAmount ?? all[idx].vatAmount) as number | null;
       if (total != null && vat != null && vat > total) return send(res, 400, { error: '부가세가 결제금액보다 클 수 없습니다' });
+      await ensureProject(body.projectCode);
       const problem = receiptProblem({ ...all[idx], ...body }, me.id);
       if (problem) return send(res, 400, { error: problem });
       body.expenseAmount = expenseOf({ ...all[idx], ...body });
@@ -351,7 +378,7 @@ function serveStatic(res: ServerResponse, pathname: string) {
 const PUBLIC_API = new Set(['/api/login', '/api/logout', '/api/me']);
 // 재무팀 전용: 전표 검증, ERP 전표·계정과목 변경
 const isAdminOnly = (method: string, path: string) =>
-  path.startsWith('/api/audit/') || path === '/api/erp-vouchers' || (method !== 'GET' && (path === path === '/api/accounts' || path === '/api/projects'));
+  path.startsWith('/api/audit/') || path === '/api/erp-vouchers' || path === '/api/accounts/sync-erp' || (method !== 'GET' && (path === '/api/accounts' || path === '/api/projects'));
 
 createServer(async (req, res) => {
   try { await handle(req, res); }
