@@ -49,6 +49,10 @@ const auditFiles = store('audit-files.json', {});   // 파일 해시 → 이미�
 const auditScans = store('audit-scans.json', {});   // 모델+이미지 해시 → 판독 결과
 const auditSession = store('audit-session.json', null); // 전표 검증 화면에 올린 전표·영수증 파일
 const owners = store('upload-owners.json', {});
+// 같은 파일을 여러 사원이 올릴 수 있으므로 이미지마다 올린 사람 목록을 둔다(예전 기록은 문자열 하나)
+const ownersOf = (file: string): string[] => [(owners.read() as any)[file] ?? []].flat();
+const ownsImage = (file: string, id: string) => ownersOf(file).includes(id);
+const addOwner = (files: string[], id: string) => owners.write({ ...owners.read(), ...Object.fromEntries(files.map((f) => [f, [...new Set([...ownersOf(f), id])]])) });
 const auditReviews = store('audit-reviews.json', {}); // 전표 거래 id → 재무팀 검증 결과
 const closedMonths = store('closed-months.json', []); // 마감한 달(YYYY-MM): 사원 등록·수정·삭제 막음
 const closingDone = store('closing-done.json', {}); // 재무팀이 예외·증빙 미연결 전표를 바로 검증 완료로 넘긴 것 {전표번호: {by, at, memo}}
@@ -205,15 +209,14 @@ const routes: [string, RegExp, Handler][] = [
     const { name, data } = await readJson(req, MAX_FILE * 1.4);
     const out = await splitFile(name, data);
     const me = sessionOf(req)!;
-    const own = owners.read() as Record<string, string>;
-    owners.write({ ...own, ...Object.fromEntries(out.units.filter((u: any) => !own[u.image]).map((u: any) => [u.image, me.id])) });
-    send(res, 200, { units: out.units.filter((u: any) => (own[u.image] ?? me.id) === me.id || me.role === 'admin') });
+    addOwner(out.units.map((u: any) => u.image), me.id); // 이 파일을 직접 올렸으므로 이 사원도 볼 수 있다
+    send(res, 200, { units: out.units });
   }],
   // 나눈 이미지 한 장 판독 → 영수증 여러 장(등록 화면 형식). 본인이 올린 이미지만
   ['POST', /^\/api\/bulk\/scan$/, async (req, res) => {
     const { unitId } = await readJson(req);
     const me = sessionOf(req)!;
-    if (me.role !== 'admin' && (owners.read() as any)[`${unitId}.jpg`] !== me.id) return send(res, 403, { error: '본인이 올린 파일만 읽을 수 있습니다' });
+    if (me.role !== 'admin' && !ownsImage(`${unitId}.jpg`, me.id)) return send(res, 403, { error: '본인이 올린 파일만 읽을 수 있습니다' });
     const scan = await scanUnit(String(unitId)) as { receipts: any[] };
     const hash = sha(readFileSync(join(UPLOADS, `${unitId}.jpg`)));
     send(res, 200, { receipts: scan.receipts.filter((r) => !r.canceled).map((r, i) => ({ position: r.position, imageFile: `${unitId}.jpg`, imageHash: `${hash}#${i}`, fields: toFields(r) })) });
@@ -379,7 +382,7 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/extract$/, async (req, res) => {
     const { image } = await readJson(req);
     const img = saveImage(image);
-    owners.write({ ...owners.read(), [img.file]: sessionOf(req)!.id }); // 올린 사람만(과 재무팀) 이 사진을 볼 수 있다
+    addOwner([img.file], sessionOf(req)!.id); // 올린 사람만(과 재무팀) 이 사진을 볼 수 있다
     const duplicateOf = receipts.read().find((r: any) => r.imageHash === img.hash)?.id ?? null;
     // 사내 LLM 모드면 모바일 사진도 외부로 보내지 않고 사내 LLM(원본 검증과 같은 판독기)으로 읽는다
     const fields = LOCAL ? await localExtract(img.base64) : await extractReceipt(img.base64, img.mime as any, accounts.read());
@@ -423,7 +426,7 @@ const routes: [string, RegExp, Handler][] = [
     const body = await readJson(req);
     const me = sessionOf(req)!;
     if (!body.imageFile) return send(res, 400, { error: '영수증 사진이 필요합니다' });
-    if ((owners.read() as any)[body.imageFile] !== me.id) return send(res, 403, { error: '본인이 올린 영수증 사진만 등록할 수 있습니다' });
+    if (!ownsImage(String(body.imageFile), me.id)) return send(res, 403, { error: '본인이 올린 영수증 사진만 등록할 수 있습니다' });
     Object.assign(body, { employeeId: me.id, employeeName: me.name, dept: me.dept }); // 등록자는 로그인한 본인
     await ensureProject(body.projectCode); // 외부 호출은 목록을 읽기 전에(그사이 다른 저장을 덮지 않게)
     const all = receipts.read();
@@ -540,7 +543,7 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['GET', /^\/uploads\/([\w-]+\.(?:jpg|png|webp))$/, (req, res, _u, [file]) => {
     const me = sessionOf(req)!;
-    const mine = me.role === 'admin' || (owners.read() as any)[file] === me.id || receipts.read().some((r: any) => r.imageFile === file && r.employeeId === me.id);
+    const mine = me.role === 'admin' || ownsImage(file, me.id) || receipts.read().some((r: any) => r.imageFile === file && r.employeeId === me.id);
     if (!mine) return send(res, 404, { error: 'not found' }); // 남의 영수증 사진은 존재 여부도 알리지 않는다
     const p = join(UPLOADS, file);
     if (!existsSync(p)) return send(res, 404, { error: 'not found' });
