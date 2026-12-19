@@ -228,7 +228,7 @@ const routes: [string, RegExp, Handler][] = [
     const ok = Array.isArray(body) && body.length <= 500 && body.every((p: any) => /^[\w-]{1,30}$/.test(p?.code) && typeof p?.name === 'string' && p.name.trim().length > 0 && p.name.length <= 60);
     if (!ok || new Set(body.map((p: any) => p.code)).size !== body.length) return send(res, 400, { error: '프로젝트 코드·이름을 확인해 주세요 (코드 중복 불가)' });
     if (req.headers['if-match'] !== etag(projects.read())) return send(res, 409, { error: '다른 사람이 먼저 목록을 바꿨습니다. 새로고침 후 다시 저장해 주세요' });
-    const clean = body.map((p: any) => ({ code: p.code, name: p.name.trim() }));
+    const clean = body.map((p: any) => ({ code: p.code, name: p.name.trim(), ...(typeof p.done === 'boolean' ? { done: p.done } : {}) }));
     projects.write(clean); res.setHeader('etag', etag(clean)); send(res, 200, clean);
   }],
   ['GET', /^\/api\/accounts$/, (_q, res) => { const v = accounts.read(); res.setHeader('etag', etag(v)); send(res, 200, v); }],
