@@ -1,26 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { parseLedgerFile, voucherNoFromName, type LedgerVoucher } from '../../lib/ledger';
-import { auditVoucher, voucherCheck, REASON_LABEL, VERDICT_LABEL, type AuditResult, type ScannedReceipt, type Verdict } from '../../lib/audit';
+import { VERDICT_LABEL, type AuditResult, type Verdict } from '../../lib/audit';
+import { reasonText, runAudit, scannedReceipts, validReview, type ScanReceipt, type ScanState, type SourceFile, type TxnReview, type Unit } from '../../lib/auditSession';
 import { imageUrl } from '../../lib/api';
-import { dot, kst, splitTax, won } from '../../lib/money';
+import { dot, kst, won } from '../../lib/money';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
 import { TopNav } from '../../components/TopNav';
 
-interface Unit { id: string; label: string; caption: string; image: string }
-interface SourceFile { name: string; voucherNo: string | null; units: Unit[] }
-interface ScanReceipt { position: string; merchant: string | null; bizNo: string | null; date: string | null; time: string | null; approvalNo: string | null; total: number | null; taxableSupply: number | null; vat: number | null; exempt: number | null; other: number | null; bagAmount?: number | null; exemptItemsAmount?: number | null; canceled: boolean; unreadable: string[] }
-type ScanState = { receipts: ScanReceipt[] } | 'pending' | 'error';
-interface TxnReview { status: 'confirmed'; verdict: Verdict; memo: string; reviewer: string; reviewedAt: string; sig: string }
-// 서버 txnSig 와 같은 값. 전표 값이 바뀌면 기존 검증 완료는 무효
-const txnSig = (t: { date: string | null; total: number; supply: number; vat: number; bizNo: string }) => [t.date, t.total, t.supply, t.vat, t.bizNo].join('|');
-// '금액·날짜 차이' 대신 실제로 다른 항목 이름을 보여 준다 (예: 과세 공급가액 차이)
-const reasonText = (r: AuditResult) => r.reasons.map((x) => {
-  if (x !== 'diff') return REASON_LABEL[x];
-  const bad = r.fields.filter((f) => f.ok === false && f.key !== 'merchant').map((f) => f.label);
-  return bad.length ? `${bad.join('·')} 차이` : REASON_LABEL[x];
-}).join(', ');
 const ORDER: Record<Verdict, number> = { mismatch: 0, review: 1, match: 2 };
 
 const BADGE: Record<Verdict, string> = { match: 'badge-success', mismatch: 'badge-danger', review: 'badge-warning' };
@@ -116,38 +104,15 @@ export default function AdminAudit() {
     finally { setBusy(''); if (filesRef.current) filesRef.current.value = ''; }
   }
 
-  const receipts = useMemo<ScannedReceipt[]>(() => files.flatMap((f) => f.units.flatMap((u) => {
-    const s = scans[u.id];
-    if (!s || typeof s === 'string') return [];
-    return s.receipts.map((r, i) => {
-      // 봉투값·면세 상품이 과세에 섞였으면 모바일 등록과 같은 규칙으로 나눠서 대조한다
-      const sp = splitTax({ total: r.total, printedVat: r.vat, printedExempt: r.exempt, bag: Math.max(r.other ?? 0, r.bagAmount ?? 0), exemptItems: r.exemptItemsAmount ?? null });
-      const fix = sp && 'supply' in sp ? sp : null;
-      return {
-      id: `${u.id}#${i}`, voucherNo: f.voucherNo, fileName: f.name, unitId: u.id,
-      location: `${u.label}${s.receipts.length > 1 || r.position !== '전체' ? ` · ${r.position}` : ''}`,
-      merchant: r.merchant, bizNo: r.bizNo, date: r.date, time: r.time, approvalNo: r.approvalNo, total: r.total,
-      supply: fix ? fix.supply : r.taxableSupply, vat: fix ? fix.vat : r.vat, exempt: fix ? fix.exempt : r.exempt, other: fix ? fix.bag : r.other,
-      autoNote: fix?.notes.join(', ') || undefined, unreadable: r.unreadable, canceled: r.canceled,
-    }; });
-  })), [files, scans]);
-
-  const { results, checks } = useMemo(() => {
-    if (!ledger) return { results: [] as AuditResult[], checks: [] };
-    const nos = new Set(files.map((f) => f.voucherNo));
-    const target = ledger.filter((v) => nos.has(v.voucherNo));
-    return {
-      results: target.flatMap((v) => auditVoucher(v, receipts.filter((r) => r.voucherNo === v.voucherNo))),
-      checks: target.map((v) => voucherCheck(v, receipts.filter((r) => r.voucherNo === v.voucherNo))),
-    };
-  }, [ledger, files, receipts]);
+  const receipts = useMemo(() => scannedReceipts(files, scans), [files, scans]);
+  const { results, checks } = useMemo(() => runAudit(ledger, files, receipts), [ledger, files, receipts]);
 
   const unknownFiles = ledger ? files.filter((f) => !f.voucherNo || !ledger.some((v) => v.voucherNo === f.voucherNo)) : [];
   const count = (v: Verdict | 'all') => (v === 'all' ? results.length : results.filter((r) => r.verdict === v).length);
   const shown = results.filter((r) => filter === 'all' || r.verdict === filter).sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict]);
   // 검증 뒤 전표 값이나 판정이 바뀌었으면 완료로 치지 않고 '재검증 필요'로 보여 준다
   const rawReview = (r: AuditResult) => (r.txn ? reviews[r.txn.id] : undefined);
-  const reviewOf = (r: AuditResult) => { const rv = rawReview(r); return rv && rv.sig === txnSig(r.txn!) && rv.verdict === r.verdict ? rv : undefined; };
+  const reviewOf = (r: AuditResult) => validReview(r, reviews);
   const stale = (r: AuditResult) => !!rawReview(r) && !reviewOf(r);
   const readingOf = (voucherNo: string) => files.some((f) => f.voucherNo === voucherNo && f.units.some((u) => !scans[u.id] || scans[u.id] === 'pending'));
   const unconfirmed = results.filter((r) => r.txn && !reviewOf(r)).length;

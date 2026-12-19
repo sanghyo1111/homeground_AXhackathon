@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { buildClosingReport, CLOSING_LABEL, type ClosingStatus } from '../lib/closing';
 import { dot, won } from '../lib/money';
 import type { Row } from '../lib/useAdminData';
 import type { Voucher } from '../lib/types';
+import { originalEvidence, runAudit, scannedReceipts, type OriginalEvidence } from '../lib/auditSession';
 import { Icon } from './Icon';
 import './ClosingPanel.css';
 
@@ -11,7 +13,16 @@ const badge = { ready: 'badge-success', pending: 'badge-info', missing: 'badge-d
 const statuses: ClosingStatus[] = ['ready', 'pending', 'missing', 'exception'];
 
 export function ClosingPanel({ rows, vouchers, open }: { rows: Row[]; vouchers: Voucher[]; open: (id: string) => void }) {
-  const report = useMemo(() => buildClosingReport(vouchers, rows), [vouchers, rows]);
+  const [originals, setOriginals] = useState<Map<string, OriginalEvidence>>(new Map());
+  // 전표 검증 화면에서 원본 파일로 대조해 둔 결과도 증빙으로 센다
+  useEffect(() => {
+    fetch('/api/audit/session').then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!j?.session) return;
+      const { results } = runAudit(j.session.ledger, j.session.files, scannedReceipts(j.session.files, j.scans ?? {}));
+      setOriginals(originalEvidence(results, j.reviews ?? {}));
+    }).catch(() => { /* 원본 대조 결과가 없으면 모바일 영수증만으로 판정 */ });
+  }, []);
+  const report = useMemo(() => buildClosingReport(vouchers, rows, originals), [vouchers, rows, originals]);
   const [filter, setFilter] = useState<ClosingStatus | 'unlinked' | null>(null);
   const select = (next: typeof filter) => setFilter((prev) => prev === next ? null : next);
   const percent = vouchers.length ? Math.round(report.counts.ready / vouchers.length * 100) : 0;
@@ -19,10 +30,10 @@ export function ClosingPanel({ rows, vouchers, open }: { rows: Row[]; vouchers: 
 
   const download = () => {
     const wb = XLSX.utils.book_new();
-    const tasks = report.entries.filter((e) => e.status !== 'ready').map(({ voucher: v, status, rows: linked, reason, action }) => ({
+    const tasks = report.entries.filter((e) => e.status !== 'ready').map(({ voucher: v, status, rows: linked, reason, action, original }) => ({
       전표번호: v.voucherNo, 결제일: v.transactionDate, 거래처: v.merchantName, 전표금액: v.totalAmount,
       상태: CLOSING_LABEL[status], 사원: linked.map(({ r }) => r.employeeName || r.employeeId).join(', ') || v.employeeId || '',
-      영수증ID: linked.map(({ r }) => r.id).join(', '), 사유: reason, 후속조치: action,
+      영수증ID: linked.map(({ r }) => r.id).join(', ') || (original ? '원본(전표 검증)' : ''), 사유: reason, 후속조치: action,
     }));
     const orphans = report.unlinked.map(({ r, a }) => ({
       영수증ID: r.id, 결제일: r.transactionDate, 거래처: r.merchantName, 금액: r.totalAmount, 통화: r.currency,
@@ -41,7 +52,7 @@ export function ClosingPanel({ rows, vouchers, open }: { rows: Row[]; vouchers: 
   return (
     <section className="panel closing-panel" aria-label="결산 준비 현황">
       <div className="row between wrap gap">
-        <div><h2>결산 준비 현황</h2><p className="muted small">불러온 ERP 전표 전체 · 영수증과 역방향 대사</p></div>
+        <div><h2>결산 준비 현황</h2><p className="muted small">불러온 ERP 전표 전체 · 모바일 영수증과 원본 영수증(전표 검증)으로 역방향 대사</p></div>
         <button className="btn btn-secondary" onClick={download} disabled={!vouchers.length && !rows.length}><Icon name="download" size={18} />후속조치 엑셀</button>
       </div>
       <div className="closing-overview">
@@ -66,7 +77,7 @@ export function ClosingPanel({ rows, vouchers, open }: { rows: Row[]; vouchers: 
           </tbody></table> : <p className="empty">해당 내역이 없습니다.</p>
         ) : (
           report.counts[filter] ? <table className="grid"><thead><tr><th>ERP 전표</th><th>거래처</th><th className="r">전표금액</th><th>사유 및 후속조치</th><th>영수증</th></tr></thead><tbody>
-            {report.entries.filter((e) => e.status === filter).map(({ voucher: v, rows: linked, reason, action }, i) => <tr key={v.voucherNo + '-' + i}><td>{v.voucherNo}<div className="muted small">{dot(v.transactionDate)}</div></td><td>{v.merchantName}</td><td className="r">{won(v.totalAmount)}</td><td>{reason}<div className="muted small">{action}</div></td><td>{linked.map(({ r }) => <button key={r.id} className="link" onClick={() => open(r.id)}>{r.employeeName || r.id} 확인</button>)}{!linked.length && <span className="muted small">{v.employeeId || '담당자 확인 필요'}</span>}</td></tr>)}
+            {report.entries.filter((e) => e.status === filter).map(({ voucher: v, rows: linked, reason, action, original }, i) => <tr key={v.voucherNo + '-' + i}><td>{v.voucherNo}<div className="muted small">{dot(v.transactionDate)}</div></td><td>{v.merchantName}</td><td className="r">{won(v.totalAmount)}</td><td>{reason}<div className="muted small">{action}</div></td><td>{linked.map(({ r }) => <button key={r.id} className="link" onClick={() => open(r.id)}>{r.employeeName || r.id} 확인</button>)}{!linked.length && (original ? <Link className="link" to="/admin/audit">원본 확인</Link> : <span className="muted small">{v.employeeId || '담당자 확인 필요'}</span>)}</td></tr>)}
           </tbody></table> : <p className="empty">해당 내역이 없습니다.</p>
         )}
       </div>}

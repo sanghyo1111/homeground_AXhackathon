@@ -112,3 +112,16 @@ test('closing report preserves ambiguous vouchers as exceptions instead of missi
   expect(report.counts).toEqual({ ready: 0, pending: 0, missing: 0, exception: 2 });
   expect(report.unlinked).toHaveLength(0);
 });
+
+test('closing report counts original receipts from 전표 검증 as evidence', () => {
+  const vs = ['A', 'B', 'C', 'D', 'E'].map((n) => ({ ...v, voucherNo: n, approvalNumber: n }));
+  const originals = new Map([
+    ['A', { verdict: 'match' as const, hasReceipt: true, confirmed: true, reason: '' }],
+    ['B', { verdict: 'match' as const, hasReceipt: true, confirmed: false, reason: '' }],
+    ['C', { verdict: 'mismatch' as const, hasReceipt: true, confirmed: false, reason: '부가세 차이' }],
+    ['D', { verdict: 'mismatch' as const, hasReceipt: false, confirmed: false, reason: '영수증 없음' }],
+  ]);
+  const report = buildClosingReport(vs, [], originals);
+  expect(report.entries.map((e) => e.status)).toEqual(['ready', 'pending', 'exception', 'missing', 'missing']);
+  expect(report.entries[2].reason).toContain('부가세 차이');
+});
