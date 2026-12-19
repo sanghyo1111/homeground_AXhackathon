@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 // 주최측 ERP API 프록시. 실명이 들어 있으므로 파일로 저장하지 않고 메모리에만 잠깐 캐시한다(주최측 안내).
 const BASE = process.env.ERP_API_BASE ?? '';
 const KEY = process.env.ERP_API_KEY ?? '';
@@ -17,12 +19,25 @@ async function get<T>(path: string): Promise<T> {
 }
 
 interface Dept { DeptName: string; employees: { EmpName: string }[]; children: Dept[] }
-/** 조직도 → 사람 목록 (이름·부서). ERP 에 사번이 없어 id 는 부서+이름으로 만든다 */
-export async function orgPeople(): Promise<{ id: string; name: string; dept: string }[]> {
-  const out: { id: string; name: string; dept: string }[] = [];
-  const walk = (d: Dept) => { d.employees.forEach((e) => out.push({ id: `ORG:${d.DeptName}:${e.EmpName}`, name: e.EmpName, dept: d.DeptName })); d.children.forEach(walk); };
+export interface OrgPerson { id: string; name: string; dept: string; position: string }
+/** ERP 에 사번이 없어 이름으로 고정 id 를 만든다(쿠키에 넣을 수 있게 영문·숫자) */
+const idOf = (name: string) => `P${createHash('sha256').update(name).digest('hex').slice(0, 7).toUpperCase()}`;
+let lastOrg: OrgPerson[] = []; // 마지막으로 받은 조직도(메모리만). ERP가 잠깐 안 돼도 로그인은 된다
+/** 조직도 → 사람 목록 (이름·부서) */
+export async function orgPeople(): Promise<OrgPerson[]> {
+  const out: OrgPerson[] = [];
+  const walk = (d: Dept) => { d.employees.forEach((e) => out.push({ id: idOf(e.EmpName), name: e.EmpName, dept: d.DeptName, position: '' })); d.children.forEach(walk); };
   (await get<Dept[]>('/org-chart')).forEach(walk);
+  lastOrg = out;
   return out;
+}
+export const cachedOrg = () => lastOrg;
+/** 기동 시 한 번 받고 10분마다 갱신 */
+export function keepOrgFresh() {
+  if (!erpEnabled()) return;
+  const pull = () => orgPeople().catch((e) => console.error('ERP 조직도 갱신 실패', e.message));
+  pull();
+  setInterval(pull, TTL).unref();
 }
 
 export interface ErpProject { code: string; name: string; done: boolean }
