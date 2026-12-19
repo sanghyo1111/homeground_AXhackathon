@@ -17,6 +17,7 @@ export interface ScannedReceipt {
   vat: number | null;
   exempt: number | null;         // 면세물품가액
   other: number | null;          // 봉투값 등 과세·면세 밖 금액
+  autoNote?: string;             // 봉투값·면세 자동 분리 내역
   unreadable: string[];          // 흐려서 못 읽은 항목
   canceled?: boolean;            // 승인취소 영수증
 }
@@ -111,9 +112,9 @@ export function recommend(t: LedgerTxn, r: ScannedReceipt): Recommendation[] {
   if (t.expenseRow && t.expense !== wantExpense)
     out.push({ rowNo: t.expenseRow.rowNo, column: '차변금액(비용)', from: t.expense, to: wantExpense, note: `결제금액 ${won(r.total)} − 부가세 ${won(r.vat)}` });
   if (t.vatRow && t.vat !== r.vat)
-    out.push({ rowNo: t.vatRow.rowNo, column: '차변금액(부가세)', from: t.vat, to: r.vat, note: r.vat === 0 ? '영수증에 부가세가 없습니다(면세·간이)' : `영수증 부가세 ${won(r.vat)}` });
+    out.push({ rowNo: t.vatRow.rowNo, column: '차변금액(부가세)', from: t.vat, to: r.vat, note: r.vat === 0 ? '영수증에 부가세가 없습니다(면세·간이)' : `영수증 부가세 ${won(r.vat)}${r.autoNote ? ` (${r.autoNote})` : ''}` });
   if (t.vatRow && rSupply != null && t.supply !== rSupply)
-    out.push({ rowNo: t.vatRow.rowNo, column: '관리항목값2(과세 공급가액)', from: t.supply, to: rSupply, note: r.vat === 0 ? '면세 거래라 과세 공급가액 0' : `영수증 과세물품가액 ${won(rSupply)}${r.other ? ` (봉투 등 ${won(r.other)} 제외)` : ''}` });
+    out.push({ rowNo: t.vatRow.rowNo, column: '관리항목값2(과세 공급가액)', from: t.supply, to: rSupply, note: r.vat === 0 ? '면세 거래라 과세 공급가액 0' : `영수증 과세물품가액 ${won(rSupply)}${r.autoNote ? ` (${r.autoNote})` : r.other ? ` (봉투 등 ${won(r.other)} 제외)` : ''}` });
   return out;
 }
 

@@ -16,9 +16,6 @@ export function ClosingPanel({ rows, vouchers, open }: { rows: Row[]; vouchers: 
   const select = (next: typeof filter) => setFilter((prev) => prev === next ? null : next);
   const percent = vouchers.length ? Math.round(report.counts.ready / vouchers.length * 100) : 0;
 
-  const measured = rows.filter(({ r }) => Number.isFinite(r.elapsedMs) && r.elapsedMs! > 0 && Number.isFinite(r.tapCount) && r.tapCount! >= 0);
-  const averageSeconds = measured.length ? Math.round(measured.reduce((sum, { r }) => sum + r.elapsedMs!, 0) / measured.length / 1000) : null;
-  const averageTaps = measured.length ? (measured.reduce((sum, { r }) => sum + r.tapCount!, 0) / measured.length).toFixed(1) : null;
 
   const download = () => {
     const wb = XLSX.utils.book_new();
@@ -61,9 +58,6 @@ export function ClosingPanel({ rows, vouchers, open }: { rows: Row[]; vouchers: 
         {statuses.map((s) => <button key={s} className={filter === s ? 'active' : ''} aria-pressed={filter === s} onClick={() => select(s)}><span className={'badge ' + badge[s]}>{CLOSING_LABEL[s]}</span><strong>{report.counts[s]}건</strong></button>)}
         <button className={filter === 'unlinked' ? 'active' : ''} aria-pressed={filter === 'unlinked'} onClick={() => select('unlinked')}><span className="badge badge-neutral">전표 미연결 영수증</span><strong>{report.unlinked.length}건</strong></button>
       </div>
-      {measured.length > 0 && <div className="closing-measure small">
-        <strong>실제 등록 효율</strong><span>평균 <b>{averageSeconds}초</b></span><span>평균 <b>{averageTaps}탭</b></span><span className="muted">측정된 등록 {measured.length}건 · 촬영 시작부터 제출 완료까지</span>
-      </div>}
       {filter && <div className="closing-results">
         <div className="row between"><h3>{filter === 'unlinked' ? '전표 미연결 영수증' : CLOSING_LABEL[filter]}</h3><button className="link" onClick={() => setFilter(null)}>접기</button></div>
         {filter === 'unlinked' ? (

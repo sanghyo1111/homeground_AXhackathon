@@ -3,14 +3,14 @@ import * as XLSX from 'xlsx';
 import { parseLedgerFile, voucherNoFromName, type LedgerVoucher } from '../../lib/ledger';
 import { auditVoucher, voucherCheck, REASON_LABEL, VERDICT_LABEL, type AuditResult, type ScannedReceipt, type Verdict } from '../../lib/audit';
 import { imageUrl } from '../../lib/api';
-import { dot, kst, won } from '../../lib/money';
+import { dot, kst, splitTax, won } from '../../lib/money';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
 import { TopNav } from '../../components/TopNav';
 
 interface Unit { id: string; label: string; caption: string; image: string }
 interface SourceFile { name: string; voucherNo: string | null; units: Unit[] }
-interface ScanReceipt { position: string; merchant: string | null; bizNo: string | null; date: string | null; time: string | null; approvalNo: string | null; total: number | null; taxableSupply: number | null; vat: number | null; exempt: number | null; other: number | null; canceled: boolean; unreadable: string[] }
+interface ScanReceipt { position: string; merchant: string | null; bizNo: string | null; date: string | null; time: string | null; approvalNo: string | null; total: number | null; taxableSupply: number | null; vat: number | null; exempt: number | null; other: number | null; bagAmount?: number | null; exemptItemsAmount?: number | null; canceled: boolean; unreadable: string[] }
 type ScanState = { receipts: ScanReceipt[] } | 'pending' | 'error';
 interface TxnReview { status: 'confirmed'; verdict: Verdict; memo: string; reviewer: string; reviewedAt: string; sig: string }
 // 서버 txnSig 와 같은 값. 전표 값이 바뀌면 기존 검증 완료는 무효
@@ -119,12 +119,17 @@ export default function AdminAudit() {
   const receipts = useMemo<ScannedReceipt[]>(() => files.flatMap((f) => f.units.flatMap((u) => {
     const s = scans[u.id];
     if (!s || typeof s === 'string') return [];
-    return s.receipts.map((r, i) => ({
+    return s.receipts.map((r, i) => {
+      // 봉투값·면세 상품이 과세에 섞였으면 모바일 등록과 같은 규칙으로 나눠서 대조한다
+      const sp = splitTax({ total: r.total, printedVat: r.vat, printedExempt: r.exempt, bag: Math.max(r.other ?? 0, r.bagAmount ?? 0), exemptItems: r.exemptItemsAmount ?? null });
+      const fix = sp && 'supply' in sp ? sp : null;
+      return {
       id: `${u.id}#${i}`, voucherNo: f.voucherNo, fileName: f.name, unitId: u.id,
       location: `${u.label}${s.receipts.length > 1 || r.position !== '전체' ? ` · ${r.position}` : ''}`,
       merchant: r.merchant, bizNo: r.bizNo, date: r.date, time: r.time, approvalNo: r.approvalNo, total: r.total,
-      supply: r.taxableSupply, vat: r.vat, exempt: r.exempt, other: r.other, unreadable: r.unreadable, canceled: r.canceled,
-    }));
+      supply: fix ? fix.supply : r.taxableSupply, vat: fix ? fix.vat : r.vat, exempt: fix ? fix.exempt : r.exempt, other: fix ? fix.bag : r.other,
+      autoNote: fix?.notes.join(', ') || undefined, unreadable: r.unreadable, canceled: r.canceled,
+    }; });
   })), [files, scans]);
 
   const { results, checks } = useMemo(() => {
@@ -154,7 +159,7 @@ export default function AdminAudit() {
   function exportXlsx() {
     const rows = results.map((r) => ({
       전표번호: r.voucherNo, 전표행번호: r.txn ? [r.txn.expenseRow?.rowNo, r.txn.vatRow?.rowNo].filter(Boolean).join(', ') : '',
-      판정: VERDICT_LABEL[r.verdict], 사유: reasonText(r), 설명: r.summary,
+      판정: VERDICT_LABEL[r.verdict], 사유: reasonText(r), 설명: r.summary, 자동분리: r.receipt?.autoNote ?? '',
       결제일_전표: r.txn?.date ?? '', 결제일_영수증: r.receipt?.date ?? '', 거래처_전표: r.txn?.merchant ?? '', 거래처_영수증: r.receipt?.merchant ?? '',
       결제금액_전표: r.txn?.total ?? '', 결제금액_영수증: r.receipt?.total ?? '', 과세공급가액_전표: r.txn?.supply ?? '', 과세공급가액_영수증: r.receipt?.supply ?? '',
       부가세_전표: r.txn?.vat ?? '', 부가세_영수증: r.receipt?.vat ?? '',
@@ -232,6 +237,7 @@ function Detail({ r, unit, rv, stale, reading, onReview, onClose }: { r: AuditRe
     <section className="panel audit-detail">
       <div className="row between"><h2>{r.txn?.id ?? r.receipt?.location}</h2><button className="icon-btn" aria-label="닫기" onClick={onClose}><Icon name="close" /></button></div>
       <div className={`verdict ${TONE[r.verdict]}`}><strong>{VERDICT_LABEL[r.verdict]}</strong><p>{r.summary}</p></div>
+      {r.receipt?.autoNote && <p className="notice info">봉투값·면세 자동 분리: {r.receipt.autoNote}</p>}
       {r.fields.length > 0 && (
         <table className="grid compare">
           <thead><tr><th>항목</th><th className="r">전표</th><th className="r">영수증</th><th className="r">차이</th></tr></thead>

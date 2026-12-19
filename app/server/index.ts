@@ -36,6 +36,7 @@ const projects = store('projects.json', seed('projects.json'));
 const auditFiles = store('audit-files.json', {});   // 파일 해시 → 이미지 단위 목록
 const auditScans = store('audit-scans.json', {});   // 모델+이미지 해시 → 판독 결과
 const auditSession = store('audit-session.json', null); // 전표 검증 화면에 올린 전표·영수증 파일
+const owners = store('upload-owners.json', {});
 const auditReviews = store('audit-reviews.json', {}); // 전표 거래 id → 재무팀 검증 결과
 const MAX_FILE = 60 * 1024 * 1024;
 const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
@@ -212,12 +213,15 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/api\/erp-vouchers$/, (_q, res) => send(res, 200, vouchers.read())],
   ['PUT', /^\/api\/erp-vouchers$/, async (req, res) => {
     const body = await readJson(req);
-    if (!Array.isArray(body)) return send(res, 400, { error: '전표 목록 형식이 아닙니다' });
+    const okV = Array.isArray(body) && body.length <= 20000 && body.every((v: any) => typeof v?.voucherNo === 'string' && v.voucherNo
+      && (v.transactionDate === '' || isDate(v.transactionDate)) && ['totalAmount', 'taxableSupplyAmount', 'exemptAmount', 'vatAmount'].every((k) => Number.isFinite(v[k])));
+    if (!okV) return send(res, 400, { error: '전표 목록 형식이 아닙니다 (전표번호·날짜·금액 확인)' });
     vouchers.write(body); send(res, 200, { count: body.length });
   }],
   ['POST', /^\/api\/extract$/, async (req, res) => {
     const { image } = await readJson(req);
     const img = saveImage(image);
+    owners.write({ ...owners.read(), [img.file]: sessionOf(req)!.id }); // 올린 사람만(과 재무팀) 이 사진을 볼 수 있다
     const duplicateOf = receipts.read().find((r: any) => r.imageHash === img.hash)?.id ?? null;
     // 사내 LLM 모드면 모바일 사진도 외부로 보내지 않고 사내 LLM(원본 검증과 같은 판독기)으로 읽는다
     const fields = LOCAL ? await localExtract(img.base64) : await extractReceipt(img.base64, img.mime as any, accounts.read());
@@ -234,6 +238,7 @@ const routes: [string, RegExp, Handler][] = [
     const body = await readJson(req);
     const me = sessionOf(req)!;
     if (!body.imageFile) return send(res, 400, { error: '영수증 사진이 필요합니다' });
+    if ((owners.read() as any)[body.imageFile] !== me.id) return send(res, 403, { error: '본인이 올린 영수증 사진만 등록할 수 있습니다' });
     Object.assign(body, { employeeId: me.id, employeeName: me.name, dept: me.dept }); // 등록자는 로그인한 본인
     const all = receipts.read();
     // 카드번호·소유자 계열 필드는 저장하지 않는다 (주최측 지침)
@@ -320,10 +325,13 @@ const routes: [string, RegExp, Handler][] = [
     const j: any = await r.json();
     send(res, 200, { available: true, ...j.data?.[0] });
   }],
-  ['GET', /^\/uploads\/([\w-]+\.(?:jpg|png|webp))$/, (_q, res, _u, [file]) => {
+  ['GET', /^\/uploads\/([\w-]+\.(?:jpg|png|webp))$/, (req, res, _u, [file]) => {
+    const me = sessionOf(req)!;
+    const mine = me.role === 'admin' || (owners.read() as any)[file] === me.id || receipts.read().some((r: any) => r.imageFile === file && r.employeeId === me.id);
+    if (!mine) return send(res, 404, { error: 'not found' }); // 남의 영수증 사진은 존재 여부도 알리지 않는다
     const p = join(UPLOADS, file);
     if (!existsSync(p)) return send(res, 404, { error: 'not found' });
-    res.writeHead(200, { 'content-type': file.endsWith('.png') ? 'image/png' : file.endsWith('.webp') ? 'image/webp' : 'image/jpeg', 'cache-control': 'max-age=86400' });
+    res.writeHead(200, { 'content-type': file.endsWith('.png') ? 'image/png' : file.endsWith('.webp') ? 'image/webp' : 'image/jpeg', 'cache-control': 'private, no-store' });
     res.end(readFileSync(p));
   }],
 ];
@@ -343,7 +351,7 @@ function serveStatic(res: ServerResponse, pathname: string) {
 const PUBLIC_API = new Set(['/api/login', '/api/logout', '/api/me']);
 // 재무팀 전용: 전표 검증, ERP 전표·계정과목 변경
 const isAdminOnly = (method: string, path: string) =>
-  path.startsWith('/api/audit/') || (method !== 'GET' && (path === '/api/erp-vouchers' || path === '/api/accounts' || path === '/api/projects'));
+  path.startsWith('/api/audit/') || path === '/api/erp-vouchers' || (method !== 'GET' && (path === path === '/api/accounts' || path === '/api/projects'));
 
 createServer(async (req, res) => {
   try { await handle(req, res); }

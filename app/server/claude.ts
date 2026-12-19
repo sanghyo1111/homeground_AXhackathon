@@ -24,7 +24,7 @@ const ReceiptSchema = z.object({
   vatAmount: num,
   foreignTax: num,
   address: str,
-  items: z.array(z.object({ name: z.string(), nameKo: str, amount: num })),
+  items: z.array(z.object({ name: z.string(), nameKo: str, amount: num, kind: z.enum(['taxable', 'exempt', 'bag', 'unknown']) })),
   suggestedAccountCode: str,
   suggestedSubCode: str,
   uncertainFields: z.array(z.string()),
@@ -41,6 +41,12 @@ const SYSTEM = `영수증 이미지에서 인쇄된 값만 읽어 지정된 JSON
 - 국내 영수증만 등록 대상이다. 해외 영수증이면 isOverseas=true 로 표시만 하고(앱이 등록을 막는다), 나머지 규칙: isOverseas=true, currency=통화코드(USD 등), 금액은 현지 통화 그대로, 현지 세금은 foreignTax, vatAmount=null, merchantNameKo와 items[].nameKo에 자연스러운 한국어 번역.
 - 국내 영수증: currency=KRW, merchantNameKo=null, items[].nameKo=null.
 - address: 가맹점 주소 원문.
+- items[].kind: 품목마다 과세/면세/봉투를 분류한다(영수증에 따로 표시되지 않아도).
+  · bag: 계산대에서 따로 청구한 종이봉투·비닐봉투·쇼핑백 값. 상품으로 파는 봉투 묶음·종량제봉투는 bag이 아니라 taxable.
+  · exempt: 영수증 범례상 면세 표시가 붙은 품목(범례 없이 별표 의미를 단정하지 않는다). 표시가 없으면 가공하지 않은 농·축·수산물(쌀·잡곡, 생채소, 생과일, 생고기, 생선·조개, 계란 등)과 도서·신문처럼 면세가 명백한 것만. 조리식품·양념육·가공식품은 면세가 아니다.
+  · taxable: 그 외 일반 상품·음식·음료·서비스.
+  · unknown: 품목명이 잘리거나 애매해 판단할 수 없을 때. 추측하지 말고 unknown.
+  · 품목 줄이 없는 영수증(카드전표만 있는 경우)은 items를 빈 배열로 둔다.
 - suggestedAccountCode/suggestedSubCode: 사용자 메시지의 계정과목 목록에서 업종·품목에 맞는 코드. 판단이 어려우면 null.
 - uncertainFields: 흐리거나 잘렸거나 애매해서 사람이 꼭 확인해야 하는 필드 이름 목록.`;
 
