@@ -11,7 +11,7 @@ const TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_FAILS = 8;
 const LOCK_MS = 10 * 60 * 1000;
 const COOKIE = 'sid';
-const ADMIN_DEPTS = new Set(['재무팀']);
+const ADMIN_DEPTS = new Set(['재무팀', '재무회계팀']); // 재무회계팀: 주최측 ERP 조직도의 부서명
 
 if (!PASSWORD) console.warn('[auth] APP_PASSWORD 가 없어 아무도 로그인할 수 없습니다');
 
@@ -63,13 +63,16 @@ export function login(req: IncomingMessage, res: ServerResponse, id: unknown, pa
   const now = Date.now();
   const f = fails.get(ip);
   if (f && f.lockedUntil > now) return { status: 429, error: '시도가 너무 많습니다. 10분 뒤 다시 시도해 주세요.' };
-  const user = typeof id === 'string' ? userOf(id.trim().toUpperCase()) : null;
+  // 사번 또는 이름(ERP 조직도에는 사번이 없어 이름으로 로그인. 조직도 이름은 중복 없음)
+  const key = typeof id === 'string' ? id.trim() : '';
+  const byName = key ? directory().filter((x) => x.name === key) : [];
+  const user = key ? userOf(key.toUpperCase()) ?? (byName.length === 1 ? userOf(byName[0].id) : null) : null;
   const pwOk = !!PASSWORD && typeof password === 'string' && timingSafeEqual(hash(password), hash(PASSWORD));
   if (!user || !pwOk) {
     const fresh = !f || now - f.since > LOCK_MS;
     const n = (fresh ? 0 : f!.n) + 1;
     fails.set(ip, { n, since: fresh ? now : f!.since, lockedUntil: n >= MAX_FAILS ? now + LOCK_MS : 0 });
-    return { status: 401, error: '사번 또는 비밀번호가 맞지 않습니다' };
+    return { status: 401, error: '이름(사번) 또는 비밀번호가 맞지 않습니다' };
   }
   fails.delete(ip);
   res.setHeader('set-cookie', cookie(req, issue(user.id), TTL_MS / 1000));

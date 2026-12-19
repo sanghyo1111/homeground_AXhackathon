@@ -4,7 +4,7 @@ import type { SessionUser } from '../lib/types';
 
 type State = 'loading' | 'open' | 'login' | 'down';
 
-/** 로그인 전에는 사번·비밀번호 화면만 보여준다 */
+/** 로그인 전에는 이름(사번)·비밀번호 화면만 보여준다 */
 export default function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>('loading');
   const [id, setId] = useState('');
@@ -41,8 +41,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         <p className="muted">사내 계정으로 로그인하세요.</p>
         {state === 'down' ? <p className="field-error" role="alert">서버에 연결하지 못했습니다. 잠시 뒤 새로고침해 주세요.</p> : (
           <form className="form" onSubmit={submit}>
-            <label htmlFor="uid">사번</label>
-            <input id="uid" className="input" autoComplete="username" autoCapitalize="characters" autoFocus placeholder="예: E1005" value={id} onChange={(e) => setId(e.target.value)} />
+            <label htmlFor="uid">이름 또는 사번</label>
+            <input id="uid" className="input" autoComplete="username" autoFocus placeholder="ERP 조직도의 이름" value={id} onChange={(e) => setId(e.target.value)} />
             <label htmlFor="pw">비밀번호</label>
             <input id="pw" className="input" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
             {error && <p className="field-error" role="alert">{error}</p>}

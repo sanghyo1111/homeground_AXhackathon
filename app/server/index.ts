@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { extractReceipt } from './claude.ts';
 import { login, logout, sessionOf, setDirectory } from './auth.ts';
 import { scanImage, SCAN_VERSION, LOCAL } from './scan.ts';
-import { erpEnabled, orgPeople, searchProjects, expenseAccounts, vehicles } from './erp.ts';
+import { erpEnabled, orgPeople, cachedOrg, keepOrgFresh, searchProjects, expenseAccounts, vehicles } from './erp.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -32,7 +32,9 @@ const vouchers = store('erp-vouchers.json', seed('erp-vouchers.json'));
 const accounts = store('accounts.json', seed('accounts.json'));
 // 사원 명부: server/data/employees.json(로컬 전용, 커밋 안 함)이 있으면 그것을, 없으면 가상 명부를 쓴다
 const employees = store('employees.json', seed('employees.json'));
-setDirectory(() => employees.read());
+// 사원 명부 = 앱 계정(employees.json) + 주최측 ERP 조직도. 같은 이름이면 앱 계정 우선
+setDirectory(() => { const own = employees.read(); return [...own, ...cachedOrg().filter((o) => !own.some((e: any) => e.name === o.name))]; });
+keepOrgFresh();
 const projects = store('projects.json', seed('projects.json'));
 // 주최측 ERP 계정과목을 기준정보로: 데이터 폴더에 accounts.json 이 아직 없을 때만(재무팀 수정본을 덮지 않는다)
 if (erpEnabled() && !existsSync(join(DATA, 'accounts.json'))) expenseAccounts().then((a) => accounts.write(a)).catch((e) => console.error('ERP 계정과목 동기화 실패', e.message));
@@ -198,8 +200,8 @@ const routes: [string, RegExp, Handler][] = [
     const q = (url.searchParams.get('q') ?? '').trim();
     // 앱 계정 + ERP 조직도(이름·부서). 조직도에 같은 이름·부서가 있으면 앱 계정을 우선
     const own = employees.read();
-    const org = await orgPeople().catch(() => []);
-    const all = [...own, ...org.filter((o) => !own.some((e: any) => e.name === o.name && e.dept === o.dept))];
+    const org = await orgPeople().catch(() => cachedOrg());
+    const all = [...own, ...org.filter((o) => !own.some((e: any) => e.name === o.name))];
     const hits = q ? all.filter((e: any) => e.name.includes(q) || e.dept.includes(q) || e.id.includes(q)) : all;
     send(res, 200, hits.slice(0, 200));
   }],

@@ -32,6 +32,9 @@ export default function Register() {
   const [img, setImg] = useState<{ imageFile: string; imageHash: string; duplicateOf: string | null } | null>(null);
   const [ai, setAi] = useState<Extracted | null>(null);
   const [f, setF] = useState<ReceiptFields>(EMPTY);
+  // AI가 읽은 값(봉투·면세 분리 반영). 화면 칸은 비워 두고 사용자가 원본을 보고 직접 입력한 값과 비교한다
+  const [expect, setExpect] = useState<Partial<ReceiptFields>>({});
+  const [askDiff, setAskDiff] = useState(false);
   const [derived, setDerived] = useState<Key[]>([]);
   const [auto, setAuto] = useState<{ keys: Key[]; notes: string[]; warn: string | null }>({ keys: [], notes: [], warn: null });
   const [confirmed, setConfirmed] = useState(false);
@@ -82,15 +85,17 @@ export default function Register() {
         const sumOf = (k: string) => items.filter((i) => i.kind === k).reduce((s, i) => s + (i.amount ?? 0), 0);
         const itemsTotal = items.length && items.every((i) => i.amount != null) ? items.reduce((s, i) => s + i.amount!, 0) : null;
         const sp = base.isOverseas ? null : splitTax({ total: base.totalAmount, printedVat: base.vatAmount, printedExempt: res.fields.exemptAmount, bag: sumOf('bag'), exemptItems: sumOf('exempt'), itemsTotal, hasUnknown: (sumOf('bag') > 0 || sumOf('exempt') > 0) && items.some((i) => i.kind === 'unknown') });
+        let read: ReceiptFields = base;
         if (sp && 'supply' in sp) {
-          setF({ ...base, taxableSupplyAmount: sp.supply, vatAmount: sp.vat, exemptAmount: sp.exempt + sp.bag });
-          setAuto({ keys: ['taxableSupplyAmount', 'vatAmount', 'exemptAmount'], notes: sp.notes, warn: null });
+          read = { ...base, taxableSupplyAmount: sp.supply, vatAmount: sp.vat, exemptAmount: sp.exempt + sp.bag };
+          setAuto({ keys: [], notes: sp.notes, warn: null });
         } else {
           const d = deriveTax(base);
-          setDerived(d ? (['taxableSupplyAmount', 'vatAmount'] as Key[]).filter((k) => base[k] == null) : []);
-          setF(d ? { ...base, ...d } : base);
+          if (d) read = { ...base, ...d };
           if (sp) setAuto({ keys: [], notes: [], warn: sp.skipped });
         }
+        setExpect(Object.fromEntries(CHECK.map((k) => [k, read[k]])));
+        setF({ ...read, ...Object.fromEntries(CHECK.map((k) => [k, null])) });
         if (res.fields.suggestedAccountCode && res.fields.suggestedSubCode) setPurpose({ accountCode: res.fields.suggestedAccountCode, subCode: res.fields.suggestedSubCode });
         setPhase('ready');
       } catch (e) {
@@ -127,12 +132,20 @@ export default function Register() {
     !confirmed && '영수증 원본과 입력 내용을 확인해 주세요',
   ].filter(Boolean) as string[];
 
+  // AI 인식과 다른 칸: 사용자가 값을 넣었고, AI도 읽었고, 둘이 다를 때만
+  const norm = (k: Key, v: unknown) => (v == null || v === '' ? null : k === 'merchantName' ? String(v).replace(/\s/g, '') : ['businessNumber', 'approvalNumber'].includes(k) ? String(v).replace(/\D/g, '') : v);
+  const differs = (k: Key) => !editId && expect[k] != null && norm(k, f[k]) != null && norm(k, f[k]) !== norm(k, expect[k]);
+  const diffKeys = CHECK.filter(differs);
+  const diffMsg = (k: Key) => (differs(k) ? 'AI 인식과 다릅니다. 한번 더 확인해 주세요.' : undefined);
+
   const tag = (k: Key) => (auto.keys.includes(k) ? <span className="badge badge-info">자동 보정</span>
     : derived.includes(k) ? <span className="badge badge-neutral">계산값</span>
     : unsure.has(k) ? <span className="badge badge-warning">확인 필요</span> : null);
 
-  const submit = async () => {
+  const submit = async (checked = false) => {
     if (blockers.length || !img) return;
+    if (diffKeys.length && !checked) { setAskDiff(true); return; }
+    setAskDiff(false);
     setSaving(true);
     if (editId) {
       try {
@@ -147,7 +160,7 @@ export default function Register() {
       return;
     }
     try {
-      const edited = ai ? (Object.keys(f) as Key[]).filter((k) => k !== 'items' && ai[k] != null && JSON.stringify(ai[k]) !== JSON.stringify(f[k])) : [];
+      const edited = diffKeys; // AI 인식과 다르게 입력한(확인 팝업을 거친) 칸
       const stat = { elapsedMs: undefined as number | undefined, tapCount: undefined as number | undefined };
       const saved = await api.createReceipt({
         ...f, businessNumber: f.businessNumber ? normalizeBizNo(f.businessNumber) : null,
@@ -191,7 +204,7 @@ export default function Register() {
             {phase === 'reading' && <p className="muted">영수증 내용을 읽고 있습니다.</p>}
             {phase === 'failed' && <p className="field-error">{failMsg}</p>}
             {phase !== 'reading' && <>
-              <div className="m-merchant">{f.merchantNameKo ?? f.merchantName ?? '거래처 미확인'}</div>
+              <div className="m-merchant">{f.merchantName || '원본을 보고 아래 칸을 입력해 주세요'}</div>
               <div className="metric">{won(f.totalAmount)}<span className="unit">{f.isOverseas ? ` ${f.currency}` : '원'}</span></div>
             </>}
           </div>
@@ -200,19 +213,19 @@ export default function Register() {
         {f.isOverseas && <p className="notice warning" role="alert">해외 영수증은 등록 대상이 아닙니다. 국내 영수증만 등록해 주세요.</p>}
 
         <div className={`form ${phase === 'reading' ? 'loading' : ''}`}>
-          <Field label="거래처" tag={tag('merchantName')}>
-            <input className="input" value={f.merchantName ?? ''} onChange={(e) => set('merchantName', e.target.value || null)} />
+          <Field label="거래처" tag={tag('merchantName')} error={diffMsg('merchantName')}>
+            <input className={`input ${differs('merchantName') ? 'error' : ''}`} placeholder="영수증의 상호를 입력" value={f.merchantName ?? ''} onChange={(e) => set('merchantName', e.target.value || null)} />
           </Field>
-          <Field label="결제일자" tag={tag('transactionDate')}>
-            <input className="input" type="date" value={f.transactionDate ?? ''} onChange={(e) => set('transactionDate', e.target.value || null)} />
+          <Field label="결제일자" tag={tag('transactionDate')} error={diffMsg('transactionDate')}>
+            <input className={`input ${differs('transactionDate') ? 'error' : ''}`} type="date" value={f.transactionDate ?? ''} onChange={(e) => set('transactionDate', e.target.value || null)} />
           </Field>
           {!f.isOverseas && (
-            <Field label="사업자등록번호" tag={tag('businessNumber')} error={bizBad ? '검증번호가 맞지 않습니다. 원본과 대조해 주세요.' : undefined}>
-              <input className={`input num ${bizBad ? 'error' : ''}`} inputMode="numeric" value={f.businessNumber ? formatBizNo(f.businessNumber) : ''} onChange={(e) => set('businessNumber', normalizeBizNo(e.target.value).slice(0, 10) || null)} />
+            <Field label="사업자등록번호" tag={tag('businessNumber')} error={bizBad ? '검증번호가 맞지 않습니다. 원본과 대조해 주세요.' : diffMsg('businessNumber')}>
+              <input className={`input num ${bizBad || differs('businessNumber') ? 'error' : ''}`} placeholder="000-00-00000" inputMode="numeric" value={f.businessNumber ? formatBizNo(f.businessNumber) : ''} onChange={(e) => set('businessNumber', normalizeBizNo(e.target.value).slice(0, 10) || null)} />
             </Field>
           )}
-          <Field label="승인번호" tag={tag('approvalNumber')}>
-            <input className="input num" inputMode="numeric" value={f.approvalNumber ?? ''} onChange={(e) => set('approvalNumber', e.target.value.trim() || null)} />
+          <Field label="승인번호" tag={tag('approvalNumber')} error={diffMsg('approvalNumber')}>
+            <input className={`input num ${differs('approvalNumber') ? 'error' : ''}`} inputMode="numeric" value={f.approvalNumber ?? ''} onChange={(e) => set('approvalNumber', e.target.value.trim() || null)} />
           </Field>
         </div>
       </section>
@@ -235,16 +248,16 @@ export default function Register() {
           <div className="form">
             {auto.notes.length > 0 && (
               <div className="notice info" role="status">
-                <strong>봉투값·면세 상품을 자동으로 나눴습니다</strong>
+                <strong>AI가 봉투값·면세 상품을 찾았습니다. 부가세 계산에서 빼고 입력해 주세요</strong>
                 <ul className="tight">{auto.notes.map((n) => <li key={n}>{n}</li>)}</ul>
                 <div className="chips">{f.items.filter((i) => i.kind === 'bag' || i.kind === 'exempt').map((i, n) => <span key={n} className="chip on small">{i.kind === 'bag' ? '봉투' : '면세'} · {i.name} {won(i.amount, true)}</span>)}</div>
               </div>
             )}
             {auto.warn && <p className="notice warning">{auto.warn}</p>}
-            <Field label="과세 공급가액" tag={tag('taxableSupplyAmount')}><AmountInput value={f.taxableSupplyAmount} onChange={(v) => set('taxableSupplyAmount', v)} invalid={!!gap} /></Field>
-            <Field label={auto.notes.some((n) => n.startsWith('봉투')) ? '면세금액 (봉투값 포함)' : '면세금액'} tag={tag('exemptAmount')}><AmountInput value={f.exemptAmount} onChange={(v) => set('exemptAmount', v)} invalid={!!gap} /></Field>
-            <Field label="부가세" tag={tag('vatAmount')}><AmountInput value={f.vatAmount} onChange={(v) => set('vatAmount', v)} invalid={!!gap} /></Field>
-            <Field label="결제금액" tag={tag('totalAmount')}><AmountInput value={f.totalAmount} onChange={(v) => set('totalAmount', v)} invalid={!!gap} /></Field>
+            <Field label="과세 공급가액" tag={tag('taxableSupplyAmount')} error={diffMsg('taxableSupplyAmount')}><AmountInput value={f.taxableSupplyAmount} onChange={(v) => set('taxableSupplyAmount', v)} invalid={!!gap || differs('taxableSupplyAmount')} /></Field>
+            <Field label={auto.notes.some((n) => n.startsWith('봉투')) ? '면세금액 (봉투값 포함)' : '면세금액'} tag={tag('exemptAmount')} error={diffMsg('exemptAmount')}><AmountInput value={f.exemptAmount} onChange={(v) => set('exemptAmount', v)} invalid={!!gap || differs('exemptAmount')} /></Field>
+            <Field label="부가세" tag={tag('vatAmount')} error={diffMsg('vatAmount')}><AmountInput value={f.vatAmount} onChange={(v) => set('vatAmount', v)} invalid={!!gap || differs('vatAmount')} /></Field>
+            <Field label="결제금액" tag={tag('totalAmount')} error={diffMsg('totalAmount')}><AmountInput value={f.totalAmount} onChange={(v) => set('totalAmount', v)} invalid={!!gap || differs('totalAmount')} /></Field>
             {!!gap && (
               <p className="field-error" role="alert">
                 금액 합계가 {won(Math.abs(gap), true)} 맞지 않습니다. 공급가액·면세·부가세의 합은 {won((f.taxableSupplyAmount ?? 0) + (f.exemptAmount ?? 0) + (f.vatAmount ?? 0), true)}입니다.
@@ -327,9 +340,22 @@ export default function Register() {
           영수증 원본과 입력 내용을 확인했습니다.
         </label>
         {blockers.filter((b) => !b.startsWith('영수증 원본과')).length > 0 && phase !== 'reading' && <p className="muted small center">{blockers.find((b) => !b.startsWith('영수증 원본과'))}</p>}
-        <button className="btn btn-primary full" disabled={!!blockers.length || saving} onClick={submit}>{saving ? '저장하는 중' : editId ? '수정 저장' : '제출하기'}</button>
+        <button className="btn btn-primary full" disabled={!!blockers.length || saving} onClick={() => submit()}>{saving ? '저장하는 중' : editId ? '수정 저장' : '제출하기'}</button>
       </div>
 
+      {askDiff && (
+        <div className="backdrop" role="dialog" aria-modal="true" aria-labelledby="diff-title">
+          <div className="dialog">
+            <h2 id="diff-title">AI 인식과 다른 항목이 있습니다</h2>
+            <p><strong>{diffKeys.map((k) => LABEL[k]).join(', ')}</strong> 값이 AI가 읽은 내용과 다릅니다.</p>
+            <p className="muted">영수증 원본과 다시 비교해 확인하셨나요?</p>
+            <div className="row end">
+              <button className="btn btn-secondary" onClick={() => setAskDiff(false)} autoFocus>다시 확인</button>
+              <button className="btn btn-primary" onClick={() => submit(true)}>확인했습니다, 제출</button>
+            </div>
+          </div>
+        </div>
+      )}
       {sheet && <AttendeeSheet value={attendees} onClose={(next) => { setAttendees(next); setSheet(false); }} />}
       {zoom && preview && (
         <div className="backdrop" onClick={() => setZoom(false)}>
@@ -339,6 +365,9 @@ export default function Register() {
     </div>
   );
 }
+
+const CHECK: Key[] = ['merchantName', 'transactionDate', 'businessNumber', 'approvalNumber', 'taxableSupplyAmount', 'exemptAmount', 'vatAmount', 'totalAmount'];
+const LABEL: Partial<Record<Key, string>> = { merchantName: '거래처', transactionDate: '결제일자', businessNumber: '사업자등록번호', approvalNumber: '승인번호', taxableSupplyAmount: '과세 공급가액', exemptAmount: '면세금액', vatAmount: '부가세', totalAmount: '결제금액' };
 
 function Field({ label, tag, error, children }: { label: string; tag?: React.ReactNode; error?: string; children: React.ReactNode }) {
   return (
