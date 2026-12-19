@@ -162,11 +162,11 @@ export function auditVoucher(v: LedgerVoucher, receipts: ScannedReceipt[]): Audi
   return results;
 }
 
-/** 카드사가 준 전표는 부가세를 결제금액의 1/11로 일괄 계산한다. 결제금액·날짜는 같고 공급가액·부가세만 다르면 그 경우로 본다 */
+/** 카드사가 준 전표는 부가세를 일괄 1/10(10%)로 계산한다(공급가액의 1/10, 또는 결제금액에 바로 1/10). 결제금액은 같고 공급가액·부가세만 다르면 그 경우로 본다 */
 export function cardVat(t: LedgerTxn, r: ScannedReceipt, badKeys: string[]): boolean {
   if (!t.vatRow || r.supply == null || r.vat == null || r.total !== t.total) return false;
   if (!badKeys.length || badKeys.some((k) => k !== 'supply' && k !== 'vat')) return false;
-  return Math.abs(t.vat - t.total / 11) <= 1; // 반올림·절사 어느 쪽이든 1원 안
+  return [t.total / 11, t.total / 10].some((v) => Math.abs(t.vat - v) <= 1); // 반올림·절사 어느 쪽이든 1원 안
 }
 
 function judge(voucherNo: string, t: LedgerTxn, r: ScannedReceipt, ambiguous: boolean, rivalReceipts: ScannedReceipt[]): AuditResult {
@@ -187,7 +187,7 @@ function judge(voucherNo: string, t: LedgerTxn, r: ScannedReceipt, ambiguous: bo
   if (ambiguous) { reasons.push('ambiguous'); verdict = 'review'; }
   const amountBad = bad.filter((f) => f.diff != null).map((f) => `${f.label} ${f.diff! > 0 ? '+' : ''}${f.diff!.toLocaleString('ko-KR')}원`);
   const summary = reasons.includes('cardVat') && !ambiguous && !unknown.length
-    ? `카드사 일괄 부가세: 전표 부가세 ${t.vat.toLocaleString('ko-KR')}원은 결제금액의 1/11로 일괄 계산한 값입니다. 영수증 기준(과세 공급가액 ${r.supply!.toLocaleString('ko-KR')}원, 부가세 ${r.vat!.toLocaleString('ko-KR')}원)으로 고치세요.`
+    ? `카드사 일괄 부가세: 전표 부가세 ${t.vat.toLocaleString('ko-KR')}원은 카드사가 부가세를 일괄 1/10(10%)로 계산한 값입니다. 영수증 기준(과세 공급가액 ${r.supply!.toLocaleString('ko-KR')}원, 부가세 ${r.vat!.toLocaleString('ko-KR')}원)으로 고치세요.`
     : verdict === 'match'
     ? (t.vatRow ? '결제일·금액·과세 공급가액·부가세가 모두 같습니다.' : '결제일·금액이 같습니다 (불공제 거래라 부가세는 비교하지 않음).')
     : [amountBad.length ? `전표가 영수증보다 ${amountBad.join(', ')}` : '',

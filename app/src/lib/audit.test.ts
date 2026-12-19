@@ -76,12 +76,13 @@ test('한 영수증에 똑같이 맞는 전표 행이 둘이면 확인 필요', 
   expect(res.find((x) => x.receipt?.id === 'a')!.reasons).toContain('ambiguous');
 });
 
-test('카드사 일괄 부가세: 결제금액은 같고 전표 부가세가 결제금액의 1/11이면 구분한다', async () => {
+test('카드사 일괄 부가세: 결제금액은 같고 전표 부가세가 일괄 1/10이면 구분한다', async () => {
   const { cardVat } = await import('./audit');
   const t = { vatRow: {}, total: 11000, vat: 1000, supply: 10000 } as never;
   const r = { total: 11000, supply: 10500, vat: 500 } as never;
   expect(cardVat(t, r, ['supply', 'vat'])).toBe(true);
   expect(cardVat(t, { total: 12000, supply: 10500, vat: 500 } as never, ['total', 'supply', 'vat'])).toBe(false);
   expect(cardVat({ vatRow: {}, total: 11000, vat: 700, supply: 10300 } as never, r, ['supply', 'vat'])).toBe(false);
+  expect(cardVat({ vatRow: {}, total: 11000, vat: 1100, supply: 9900 } as never, r, ['supply', 'vat'])).toBe(true); // 결제금액에 바로 1/10
   expect(cardVat({ vatRow: null, total: 11000, vat: 1000, supply: 10000 } as never, r, ['supply', 'vat'])).toBe(false);
 });

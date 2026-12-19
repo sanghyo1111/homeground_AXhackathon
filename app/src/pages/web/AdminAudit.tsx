@@ -190,7 +190,7 @@ export default function AdminAudit() {
             </div>
             {cardVatRows.length > 0 && (
               <div className="notice warning mt row between wrap gap">
-                <span>카드사가 부가세를 결제금액의 1/11로 일괄 계산해 영수증과 다른 거래 <b>{cardVatRows.length}건</b>. 실제 영수증 금액 기준으로 고칩니다.</span>
+                <span>카드사가 부가세를 일괄 1/10(10%)로 계산해 영수증과 다른 거래 <b>{cardVatRows.length}건</b>. 실제 영수증 금액 기준으로 고칩니다.</span>
                 <button className="btn btn-primary" disabled={!!busy} onClick={applyCardVat}>영수증 기준으로 {cardVatRows.length}건 반영</button>
               </div>
             )}
