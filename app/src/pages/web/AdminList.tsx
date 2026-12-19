@@ -6,13 +6,14 @@ import { STATUS_BADGE, STATUS_LABEL, isConfirmed, type Status } from '../../lib/
 import { saveQueue, useAdminData } from '../../lib/useAdminData';
 import { Icon } from '../../components/Icon';
 import { TopNav } from '../../components/TopNav';
+import { ClosingPanel } from '../../components/ClosingPanel';
 
 const ORDER: Status[] = ['mismatch', 'review', 'duplicate', 'noErp', 'ok'];
 type Filter = 'all' | Status;
 
 export default function AdminList() {
   const nav = useNavigate();
-  const { rows, loading, error, accounts, projects } = useAdminData();
+  const { rows, loading, error, accounts, projects, vouchers } = useAdminData();
   const [tab, setTab] = useState<Filter>(() => (sessionStorage.getItem('adminTab') as Filter) || 'all');
   const [checked, setChecked] = useState<'pending' | 'confirmed' | ''>(() => (sessionStorage.getItem('adminChecked') as never) ?? 'pending');
   const [q, setQ] = useState('');
@@ -39,6 +40,7 @@ export default function AdminList() {
             return { 대사결과: STATUS_LABEL[a.status], ERP전표번호: a.match.voucher?.voucherNo ?? '', 'ERP-영수증 차액': a.gap ?? '', 사유: a.reasons.join(' / '), 검증: isConfirmed(r, a) ? `확인(${r.review.reviewer} ${r.review.reviewedAt?.slice(0, 16).replace('T', ' ')})` : '미확인', 검토메모: r.review.memo ?? '' };
           })}><Icon name="download" size={18} />검증결과 다운로드</button>
         </div>
+        {!loading && !error && <ClosingPanel rows={rows} vouchers={vouchers} open={(id) => { saveQueue([id]); nav(`/admin/${id}`); }} />}
         <div className="row between wrap gap">
           <div className="tabs">
             <button className={tab === 'all' ? 'on' : ''} onClick={() => pick('all')}>전체 {count('all')}</button>

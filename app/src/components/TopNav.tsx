@@ -5,7 +5,7 @@ export function TopNav({ role }: { role: 'employee' | 'admin' }) {
   const user = getUser();
   const links = role === 'employee'
     ? [['/me', '내 사용내역']]
-    : [['/admin', '영수증 검증'], ['/admin/erp', 'ERP 전표']];
+    : [['/admin/audit', '전표 검증'], ['/admin', '모바일 영수증'], ['/admin/monthly', '월말 정리'], ['/admin/erp', 'ERP 전표']];
   return (
     <header className="topnav">
       <Link to="/" className="brand">enscape <span>영수증 관리</span></Link>

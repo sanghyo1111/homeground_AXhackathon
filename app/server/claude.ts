@@ -18,7 +18,6 @@ const ReceiptSchema = z.object({
   transactionDate: str,
   transactionTime: str,
   approvalNumber: str,
-  cardLast4: str,
   totalAmount: num,
   taxableSupplyAmount: num,
   exemptAmount: num,
@@ -39,7 +38,7 @@ const SYSTEM = `영수증 이미지에서 인쇄된 값만 읽어 지정된 JSON
 - approvalNumber: 승인번호 원문 그대로(앞자리 0 유지).
 - 금액은 숫자만. totalAmount=최종 결제금액. taxableSupplyAmount=과세물품 공급가액(부가세 제외). exemptAmount=면세물품가액(없다고 명시되면 0). vatAmount=부가세.
 - 공급가액/부가세가 영수증에 따로 인쇄되지 않았으면 null로 둔다(계산하지 않는다).
-- 해외 영수증: isOverseas=true, currency=통화코드(USD 등), 금액은 현지 통화 그대로, 현지 세금은 foreignTax, vatAmount=null, merchantNameKo와 items[].nameKo에 자연스러운 한국어 번역.
+- 국내 영수증만 등록 대상이다. 해외 영수증이면 isOverseas=true 로 표시만 하고(앱이 등록을 막는다), 나머지 규칙: isOverseas=true, currency=통화코드(USD 등), 금액은 현지 통화 그대로, 현지 세금은 foreignTax, vatAmount=null, merchantNameKo와 items[].nameKo에 자연스러운 한국어 번역.
 - 국내 영수증: currency=KRW, merchantNameKo=null, items[].nameKo=null.
 - address: 가맹점 주소 원문.
 - suggestedAccountCode/suggestedSubCode: 사용자 메시지의 계정과목 목록에서 업종·품목에 맞는 코드. 판단이 어려우면 null.

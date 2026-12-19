@@ -15,7 +15,7 @@ import { toast } from '../../components/Toast';
 
 const EMPTY: ReceiptFields = {
   isOverseas: false, currency: 'KRW', receiptType: '신용카드매출전표', merchantName: null, merchantNameKo: null, businessNumber: null,
-  transactionDate: null, transactionTime: null, approvalNumber: null, cardLast4: null, totalAmount: null, taxableSupplyAmount: null,
+  transactionDate: null, transactionTime: null, approvalNumber: null, totalAmount: null, taxableSupplyAmount: null,
   exemptAmount: 0, vatAmount: null, foreignTax: null, address: null, items: [],
 };
 type Key = keyof ReceiptFields;
@@ -77,6 +77,7 @@ export default function Register() {
   const expense = expenseOf(f);
   const unsure = new Set(ai?.uncertainFields ?? []);
   const blockers = [
+    f.isOverseas && '해외 영수증은 등록 대상이 아닙니다',
     !img && '영수증 사진 업로드가 끝나지 않았습니다',
     !f.merchantName && '거래처를 입력해 주세요',
     !f.transactionDate && '결제일자를 입력해 주세요',
@@ -143,20 +144,12 @@ export default function Register() {
           </div>
         </div>
         {img?.duplicateOf && <p className="notice warning">같은 사진으로 등록된 영수증이 있습니다.</p>}
-        <div className="tabs" role="tablist">
-          <button className={!f.isOverseas ? 'on' : ''} onClick={() => setF((p) => ({ ...p, isOverseas: false, currency: 'KRW' }))}>국내</button>
-          <button className={f.isOverseas ? 'on' : ''} onClick={() => setF((p) => ({ ...p, isOverseas: true, vatAmount: null, taxableSupplyAmount: null, exemptAmount: null, currency: p.currency === 'KRW' ? 'USD' : p.currency }))}>해외</button>
-        </div>
+        {f.isOverseas && <p className="notice warning" role="alert">해외 영수증은 등록 대상이 아닙니다. 국내 영수증만 등록해 주세요.</p>}
 
         <div className={`form ${phase === 'reading' ? 'loading' : ''}`}>
           <Field label="거래처" tag={tag('merchantName')}>
             <input className="input" value={f.merchantName ?? ''} onChange={(e) => set('merchantName', e.target.value || null)} />
           </Field>
-          {f.isOverseas && (
-            <Field label="거래처(번역)">
-              <input className="input" value={f.merchantNameKo ?? ''} onChange={(e) => set('merchantNameKo', e.target.value || null)} />
-            </Field>
-          )}
           <Field label="결제일자" tag={tag('transactionDate')}>
             <input className="input" type="date" value={f.transactionDate ?? ''} onChange={(e) => set('transactionDate', e.target.value || null)} />
           </Field>

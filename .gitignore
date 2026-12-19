@@ -1,3 +1,10 @@
 node_modules
 app/server/data/
 .env
+영수증 관리/
+
+# 주최측 자료·캐시는 올리지 않는다
+/*.docx
+/*.pdf
+/자료 업로드/
+__pycache__/

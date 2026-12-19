@@ -14,7 +14,6 @@ export interface ReceiptFields {
   transactionDate: string | null;
   transactionTime: string | null;
   approvalNumber: string | null;
-  cardLast4: string | null;
   totalAmount: number | null;
   taxableSupplyAmount: number | null;
   exemptAmount: number | null;

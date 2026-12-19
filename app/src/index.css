@@ -148,3 +148,15 @@ table.checks td:last-child { width: 1%; white-space: nowrap; }
   .content, .topnav { padding-left: 16px; padding-right: 16px; }
   .who { display: none; }
 }
+
+/* 전표 검증 */
+.split.with-detail { grid-template-columns: minmax(0, 1fr) minmax(380px, 40%); align-items: start; }
+.audit-detail { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow: auto; }
+.audit-detail h2 { margin: 0; font-size: 20px; }
+.audit-detail .verdict { margin-top: 12px; }
+.audit-img { max-height: 520px; border-radius: var(--r-control); border: 1px solid var(--blue-200); background: var(--surface-soft); }
+
+/* 월말 정리 */
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; align-items: start; }
+.unit-title { font-size: 18px; margin: 16px 16px 8px; }
+.chips .chip input { margin: 0 4px 0 0; }
