@@ -11,3 +11,4 @@ __pycache__/
 
 # 계정·비밀번호 포함본(로컬 전용)
 docs/개발_현황_계정포함.*
+app/server/data-demo/
