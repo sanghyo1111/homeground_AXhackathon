@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
 import { formatBizNo, isValidBizNo, normalizeBizNo } from '../../lib/bizno';
 import { finishFlow, takeFile } from '../../lib/flow';
@@ -22,6 +22,7 @@ type Key = keyof ReceiptFields;
 
 export default function Register() {
   const nav = useNavigate();
+  const { id: editId } = useParams(); // 있으면 등록한 영수증 수정
   const user = getUser();
   const recent = useMemo(getRecent, []);
   const [preview, setPreview] = useState<string | null>(null);
@@ -44,6 +45,22 @@ export default function Register() {
   useEffect(() => {
     api.accounts().then(setAccounts).catch(() => toast('계정과목을 불러오지 못했습니다', 'danger'));
     api.projects().then(setProjects).catch(() => toast('프로젝트를 불러오지 못했습니다', 'danger'));
+    if (editId) {
+      api.receipts().then((all) => {
+        const r = all.find((x) => x.id === editId);
+        if (!r) { toast('영수증을 찾을 수 없습니다', 'danger'); nav('/m', { replace: true }); return; }
+        if (r.review.status === 'confirmed') { toast('검증이 끝난 영수증은 수정할 수 없습니다', 'danger'); nav(`/m/receipts/${r.id}`, { replace: true }); return; }
+        const { isOverseas, currency, receiptType, merchantName, merchantNameKo, businessNumber, transactionDate, transactionTime, approvalNumber, totalAmount, taxableSupplyAmount, exemptAmount, vatAmount, foreignTax, address, items } = r;
+        setF({ isOverseas, currency, receiptType, merchantName, merchantNameKo, businessNumber, transactionDate, transactionTime, approvalNumber, totalAmount, taxableSupplyAmount, exemptAmount, vatAmount, foreignTax, address, items });
+        setImg({ imageFile: r.imageFile, imageHash: r.imageHash, duplicateOf: null });
+        setPreview(r.imageFile ? imageUrl(r.imageFile) : null);
+        setAttendees(r.attendees.length ? r.attendees : attendees);
+        setPurpose({ accountCode: r.accountCode, subCode: r.subCode });
+        setProject(r.projectCode);
+        setPhase('ready');
+      }).catch((e) => { setFailMsg((e as Error).message); setPhase('failed'); });
+      return;
+    }
     const file = takeFile();
     if (!file) { nav('/m', { replace: true }); return; }
     (async () => {
@@ -64,7 +81,7 @@ export default function Register() {
         setPhase('failed');
       }
     })();
-  }, [nav]);
+  }, [nav, editId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = <K extends Key>(k: K, v: ReceiptFields[K]) => {
     setF((p) => ({ ...p, [k]: v }));
@@ -80,6 +97,9 @@ export default function Register() {
     f.isOverseas && '해외 영수증은 등록 대상이 아닙니다',
     !img && '영수증 사진 업로드가 끝나지 않았습니다',
     !f.merchantName && '거래처를 입력해 주세요',
+    !f.isOverseas && !f.businessNumber && '사업자등록번호를 입력해 주세요',
+    bizBad && '사업자등록번호가 올바르지 않습니다. 원본과 대조해 주세요',
+    f.receiptType.includes('신용카드') && !f.approvalNumber && '승인번호를 입력해 주세요 (카드전표 하단)',
     !f.transactionDate && '결제일자를 입력해 주세요',
     f.totalAmount == null && '결제금액을 입력해 주세요',
     !f.isOverseas && (f.taxableSupplyAmount == null || f.vatAmount == null) && '과세 공급가액과 부가세를 입력해 주세요 (없으면 0)',
@@ -95,6 +115,18 @@ export default function Register() {
   const submit = async () => {
     if (blockers.length || !img) return;
     setSaving(true);
+    if (editId) {
+      try {
+        await api.patchReceipt(editId, {
+          merchantName: f.merchantName, transactionDate: f.transactionDate, transactionTime: f.transactionTime, approvalNumber: f.approvalNumber,
+          businessNumber: f.businessNumber ? normalizeBizNo(f.businessNumber) : null, totalAmount: f.totalAmount, taxableSupplyAmount: f.taxableSupplyAmount,
+          exemptAmount: f.exemptAmount, vatAmount: f.vatAmount, attendees, accountCode: purpose.accountCode, subCode: purpose.subCode, projectCode: project,
+        });
+        toast('수정했습니다');
+        nav(`/m/receipts/${editId}`, { replace: true });
+      } catch (e) { toast((e as Error).message, 'danger'); setSaving(false); }
+      return;
+    }
     try {
       const edited = ai ? (Object.keys(f) as Key[]).filter((k) => k !== 'items' && ai[k] != null && JSON.stringify(ai[k]) !== JSON.stringify(f[k])) : [];
       const stat = { elapsedMs: undefined as number | undefined, tapCount: undefined as number | undefined };
@@ -125,14 +157,14 @@ export default function Register() {
   return (
     <div className="m">
       <header className="m-top">
-        <button className="icon-btn" onClick={() => nav('/m')} aria-label="뒤로"><Icon name="back" /></button>
-        <h1 className="m-title">영수증 확인</h1>
-        <button className="link" onClick={() => nav('/m')}>다시 촬영</button>
+        <button className="icon-btn" onClick={() => nav(editId ? `/m/receipts/${editId}` : '/m')} aria-label="뒤로"><Icon name="back" /></button>
+        <h1 className="m-title">{editId ? '영수증 수정' : '영수증 확인'}</h1>
+        {editId ? <span /> : <button className="link" onClick={() => nav('/m')}>다시 촬영</button>}
       </header>
 
       <section className="panel">
         <div className="m-head">
-          {preview ? <img className="thumb" src={img ? imageUrl(img.imageFile) : preview} alt="영수증 원본" width={120} height={100} onClick={() => setZoom(true)} />
+          {preview ? <img className="thumb" src={img?.imageFile ? imageUrl(img.imageFile) : preview} alt="영수증 원본" width={120} height={100} onClick={() => setZoom(true)} />
             : <div className="thumb skeleton" style={{ width: 120, height: 100 }} />}
           <div className="grow">
             {phase === 'reading' && <p className="muted">영수증 내용을 읽고 있습니다.</p>}
@@ -259,13 +291,13 @@ export default function Register() {
 
       <div className="m-bottom sticky">
         {blockers.length > 0 && phase !== 'reading' && <p className="muted small center">{blockers[0]}</p>}
-        <button className="btn btn-primary full" disabled={!!blockers.length || saving} onClick={submit}>{saving ? '제출하는 중' : '제출하기'}</button>
+        <button className="btn btn-primary full" disabled={!!blockers.length || saving} onClick={submit}>{saving ? '저장하는 중' : editId ? '수정 저장' : '제출하기'}</button>
       </div>
 
       {sheet && <AttendeeSheet value={attendees} onClose={(next) => { setAttendees(next); setSheet(false); }} />}
       {zoom && preview && (
         <div className="backdrop" onClick={() => setZoom(false)}>
-          <img src={img ? imageUrl(img.imageFile) : preview} alt="영수증 원본" className="zoomed" />
+          <img src={img?.imageFile ? imageUrl(img.imageFile) : preview} alt="영수증 원본" className="zoomed" />
         </div>
       )}
     </div>

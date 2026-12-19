@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, imageUrl } from '../../lib/api';
 import { exportReceipts, rangeFilename } from '../../lib/excel';
 import { dot, expenseOf, won } from '../../lib/money';
@@ -6,39 +7,57 @@ import { getUser } from '../../lib/session';
 import type { Account, Project, Receipt } from '../../lib/types';
 import { Icon } from '../../components/Icon';
 import { TopNav } from '../../components/TopNav';
-import { AmountInput } from '../../components/AmountInput';
 import { toast } from '../../components/Toast';
 
-const monthStart = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; };
+interface LedgerLine { id: string; voucherNo: string; date: string | null; merchant: string; account: string; subAccount: string; memo: string; total: number; vat: number; review: { verdict: 'match' | 'mismatch' | 'review'; memo: string; reviewer: string; reviewedAt: string } | null }
+const VERDICT: Record<string, [string, string]> = { match: ['일치', 'badge-success'], mismatch: ['불일치', 'badge-danger'], review: ['확인 필요', 'badge-warning'] };
+
+/** ERP 전표 중 내가 작성한 법인카드 거래와 재무팀 검증 결과 */
+function LedgerSection() {
+  const [lines, setLines] = useState<LedgerLine[] | null>(null);
+  useEffect(() => { fetch('/api/my-ledger').then((r) => r.json()).then(setLines).catch(() => setLines([])); }, []);
+  if (!lines?.length) return null;
+  const done = lines.filter((l) => l.review).length;
+  return (
+    <section className="panel table-wrap mt">
+      <div className="row between"><h2>ERP 전표 검증 현황</h2><span className="muted small">검증 완료 {done} / {lines.length}건 (단위: 원)</span></div>
+      <table className="grid">
+        <thead><tr><th>전표번호</th><th>결제일</th><th>거래처</th><th>계정</th><th className="r">결제금액</th><th>재무팀 검증</th></tr></thead>
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.id}>
+              <td className="num">{l.voucherNo}</td><td className="num">{dot(l.date ?? '')}</td><td>{l.merchant}</td><td className="small">{l.account}{l.subAccount ? ` · ${l.subAccount}` : ''}</td>
+              <td className="r">{won(l.total)}</td>
+              <td>{l.review ? <><span className={`badge ${VERDICT[l.review.verdict][1]}`}>검증 완료 · {VERDICT[l.review.verdict][0]}</span><div className="muted small">{l.review.reviewer}{l.review.memo ? ` · ${l.review.memo}` : ''}</div></> : <span className="muted small">검증 대기</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
 
 export default function MyExpenses() {
   const user = getUser();
+  const nav = useNavigate();
   const [rows, setRows] = useState<Receipt[] | null>(null);
   const [error, setError] = useState('');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [from, setFrom] = useState(monthStart());
+  const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [proj, setProj] = useState('');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<Receipt | null>(null);
-  const [edit, setEdit] = useState<Pick<Receipt, 'transactionDate' | 'merchantName' | 'totalAmount' | 'vatAmount' | 'accountCode' | 'subCode'> | null>(null);
   const [armDelete, setArmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
-  const pick = (r: Receipt | null) => { setSel(r); setEdit(null); setArmDelete(false); };
+  const pick = (r: Receipt | null) => { setSel(r); setArmDelete(false); };
   const replace = (next: Receipt | null, id: string) => setRows((p) => (p ?? []).flatMap((x) => (x.id !== id ? [x] : next ? [next] : [])));
 
-  async function save() {
-    if (!sel || !edit) return;
-    setBusy(true);
-    try { const next = await api.editReceipt(sel.id, user.id, edit); replace(next, sel.id); pick(next); toast('수정했습니다'); }
-    catch (e) { toast((e as Error).message, 'danger'); }
-    finally { setBusy(false); }
-  }
   async function remove() {
     if (!sel) return;
     setBusy(true);
-    try { await api.deleteReceipt(sel.id, user.id); replace(null, sel.id); pick(null); toast('삭제했습니다'); }
+    try { await api.deleteReceipt(sel.id); replace(null, sel.id); pick(null); toast('삭제했습니다'); }
     catch (e) { toast((e as Error).message, 'danger'); }
     finally { setBusy(false); }
   }
@@ -101,33 +120,23 @@ export default function MyExpenses() {
           {sel && (
             <aside className="panel side">
               <div className="row between"><h2>{sel.merchantNameKo ?? sel.merchantName}</h2><button className="icon-btn" onClick={() => pick(null)} aria-label="닫기"><Icon name="close" /></button></div>
-              <img className="thumb side-img" src={imageUrl(sel.imageFile)} alt="영수증 원본" />
+              {sel.imageFile ? <img className="thumb side-img" src={imageUrl(sel.imageFile)} alt="영수증 원본" /> : <p className="muted small">영수증 사진 없음 (ERP 양식 자료)</p>}
               <dl className="kv">
                 <dt>결제일시</dt><dd className="num">{dot(sel.transactionDate)} {sel.transactionTime ?? ''}</dd>
                 <dt>사업자번호</dt><dd className="num">{sel.businessNumber ?? '—'}</dd>
                 <dt>승인번호</dt><dd className="num">{sel.approvalNumber ?? '—'}</dd>
                 <dt>동반인원</dt><dd>{sel.attendees.map((a) => a.name).join(', ')} (총 {sel.attendees.length}명)</dd>
                 <dt>지역</dt><dd>{sel.region ?? '—'}</dd>
+                <dt>공급가액</dt><dd className="num">{won(sel.taxableSupplyAmount)}</dd>
+                <dt>면세</dt><dd className="num">{won(sel.exemptAmount)}</dd>
+                <dt>부가세</dt><dd className="num">{won(sel.vatAmount)}</dd>
+                <dt>사용목적</dt><dd>{purpose(sel)}</dd>
+                <dt>프로젝트</dt><dd>{projects.find((p) => p.code === sel.projectCode)?.name ?? (sel.projectCode || '—')}</dd>
+                <dt>검증</dt><dd>{sel.review.status === 'confirmed' ? `완료 · ${sel.review.reviewer ?? ''}${sel.review.memo ? ` · ${sel.review.memo}` : ''}` : '검증 대기'}</dd>
               </dl>
-              {sel.review.status === 'confirmed' ? <p className="muted small mt">검증이 끝난 영수증은 수정·삭제할 수 없습니다.</p> : edit ? (
-                <div className="form">
-                  <label>사용일자<input className="input" type="date" value={edit.transactionDate ?? ''} onChange={(e) => setEdit({ ...edit, transactionDate: e.target.value || null })} /></label>
-                  <label>사용처<input className="input" value={edit.merchantName ?? ''} onChange={(e) => setEdit({ ...edit, merchantName: e.target.value || null })} /></label>
-                  <label>결제금액<AmountInput value={edit.totalAmount} onChange={(v) => setEdit({ ...edit, totalAmount: v })} /></label>
-                  <label>부가세<AmountInput value={edit.vatAmount} onChange={(v) => setEdit({ ...edit, vatAmount: v })} /></label>
-                  <label>사용용도
-                    <select className="input" value={`${edit.accountCode}|${edit.subCode}`} onChange={(e) => { const [accountCode, subCode] = e.target.value.split('|'); setEdit({ ...edit, accountCode, subCode }); }}>
-                      {accounts.flatMap((a) => a.subs.map((s) => <option key={s.code} value={`${a.code}|${s.code}`}>{a.name} / {s.name}</option>))}
-                    </select>
-                  </label>
-                  <div className="row gap">
-                    <button className="btn btn-primary" disabled={busy || !edit.merchantName || !edit.transactionDate || edit.totalAmount == null} onClick={save}>저장</button>
-                    <button className="btn btn-secondary" disabled={busy} onClick={() => setEdit(null)}>취소</button>
-                  </div>
-                </div>
-              ) : (
+              {sel.review.status === 'confirmed' ? <p className="muted small mt">검증이 끝난 영수증은 수정·삭제할 수 없습니다.</p> : (
                 <div className="row gap mt">
-                  <button className="btn btn-secondary" onClick={() => setEdit({ transactionDate: sel.transactionDate, merchantName: sel.merchantName, totalAmount: sel.totalAmount, vatAmount: sel.vatAmount ?? 0, accountCode: sel.accountCode, subCode: sel.subCode })}>수정</button>
+                  <button className="btn btn-secondary" onClick={() => nav(`/m/receipts/${sel.id}/edit`)}>수정</button>
                   {armDelete
                     ? <><button className="btn btn-danger" disabled={busy} onClick={remove}>삭제 확인</button><button className="btn btn-secondary" onClick={() => setArmDelete(false)}>취소</button></>
                     : <button className="btn btn-secondary" onClick={() => setArmDelete(true)}>삭제</button>}
@@ -136,6 +145,7 @@ export default function MyExpenses() {
             </aside>
           )}
         </div>
+        <LedgerSection />
       </main>
     </div>
   );

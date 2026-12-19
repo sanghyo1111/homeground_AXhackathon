@@ -18,8 +18,9 @@ export const api = {
   receipts: (employeeId?: string) => req<Receipt[]>(`/api/receipts${employeeId ? `?employeeId=${employeeId}` : ''}`),
   createReceipt: (r: Omit<Receipt, 'id' | 'createdAt' | 'review'>) => req<Receipt>('/api/receipts', { method: 'POST', body: JSON.stringify(r) }),
   patchReceipt: (id: string, patch: Partial<Receipt>) => req<Receipt>(`/api/receipts/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
-  editReceipt: (id: string, employeeId: string, patch: Pick<Receipt, 'transactionDate' | 'merchantName' | 'totalAmount' | 'vatAmount' | 'accountCode' | 'subCode'>) => req<Receipt>(`/api/receipts/${id}`, { method: 'PATCH', body: JSON.stringify({ ...patch, employeeId }) }),
-  deleteReceipt: (id: string, employeeId: string) => req<{ ok: true }>(`/api/receipts/${id}?employeeId=${encodeURIComponent(employeeId)}`, { method: 'DELETE' }),
+  deleteReceipt: (id: string) => req<{ ok: true }>(`/api/receipts/${id}`, { method: 'DELETE' }),
+  putProjects: (p: Project[]) => req<Project[]>('/api/projects', { method: 'PUT', body: JSON.stringify(p) }),
+  putAccounts: (a: Account[]) => req<Account[]>('/api/accounts', { method: 'PUT', body: JSON.stringify(a) }),
   biznoStatus: (bNo: string) => req<{ available: boolean; b_stt?: string; b_stt_cd?: string; tax_type?: string; end_dt?: string; error?: string }>('/api/bizno-status', { method: 'POST', body: JSON.stringify({ bNo }) }),
 };
 

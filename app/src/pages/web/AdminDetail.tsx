@@ -4,7 +4,6 @@ import { api, imageUrl } from '../../lib/api';
 import { formatBizNo } from '../../lib/bizno';
 import { dot, signed, won } from '../../lib/money';
 import { STATUS_BADGE, STATUS_LABEL, isConfirmed, summarize, voucherSig } from '../../lib/reconcile';
-import { ADMIN_NAME } from '../../lib/session';
 import { loadQueue, useAdminData } from '../../lib/useAdminData';
 import { ImageViewer } from '../../components/ImageViewer';
 import { Icon } from '../../components/Icon';
@@ -38,7 +37,7 @@ export default function AdminDetail() {
     if (!row || saving) return;
     setSaving(true);
     try {
-      const next = await api.patchReceipt(row.r.id, { review: { status: 'confirmed', reviewer: ADMIN_NAME, reviewedAt: new Date().toISOString(), memo, voucherSig: voucherSig(row.a.match.voucher) } });
+      const next = await api.patchReceipt(row.r.id, { review: { status: 'confirmed', memo, voucherSig: voucherSig(row.a.match.voucher) } });
       replace(next);
       toast('검증 결과를 저장했습니다');
       const after = queue.slice(idx + 1).find((q) => !confirmedId(q));
@@ -99,7 +98,7 @@ export default function AdminDetail() {
         <p className="muted small keys">J/K 이전·다음 · D 차이만 · Ctrl+Enter 검증 확인 · Esc 목록</p>
 
         <div className="detail-grid">
-          <section className="panel"><ImageViewer src={imageUrl(r.imageFile)} /></section>
+          <section className="panel">{r.imageFile ? <ImageViewer src={imageUrl(r.imageFile)} /> : <p className="empty">영수증 사진 없이 ERP 양식으로 들어온 건입니다</p>}</section>
 
           <div className="detail-right">
             <section className={`verdict ${tone}`}>

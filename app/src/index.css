@@ -160,3 +160,15 @@ table.checks td:last-child { width: 1%; white-space: nowrap; }
 .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; align-items: start; }
 .unit-title { font-size: 18px; margin: 16px 16px 8px; }
 .chips .chip input { margin: 0 4px 0 0; }
+
+/* 버튼 글자가 여러 줄로 깨지지 않게 */
+.btn { white-space: nowrap; }
+.page-head .row, .page-head { flex-wrap: wrap; }
+.login-panel { max-width: 420px; }
+.thumb-empty { display: inline-block; width: 48px; height: 48px; border-radius: 8px; background: var(--surface-muted, #eef1f5); }
+.review-box { border-top: 1px solid var(--border, #e3e8ef); padding-top: 12px; }
+.m-list li.tap { cursor: pointer; }
+.m-list li.tap:active { background: var(--surface-muted, #eef1f5); }
+.master-acc { padding: 12px 0; border-bottom: 1px solid var(--border, #e3e8ef); }
+.chip-input { border: 0; background: transparent; font: inherit; color: inherit; width: 7em; }
+.nowrap { white-space: nowrap; }

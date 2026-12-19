@@ -1,14 +1,20 @@
-// 시연용 로그인 대체: 현재 사원과 최근 선택값을 브라우저에 보관
-import type { Attendee, Employee } from './types';
+// 로그인한 사용자(서버 세션 기준)와 최근 선택값
+import type { Attendee, SessionUser } from './types';
 
-export const DEFAULT_USER: Employee = { id: 'E1005', name: '정하늘', dept: '사업개발팀', position: '대리' };
-export const ADMIN_NAME = '김민준';
+let current: SessionUser | null = null;
 
 const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? '') as T; } catch { return d; } };
 const write = (k: string, v: unknown) => localStorage.setItem(k, JSON.stringify(v));
 
-export const getUser = () => read<Employee>('user', DEFAULT_USER);
-export const setUser = (e: Employee) => write('user', e);
+/** AuthGate 가 로그인 확인 뒤 채운다. 화면들은 로그인 뒤에만 그려지므로 항상 값이 있다 */
+export const getUser = (): SessionUser => current!;
+export const setUser = (u: SessionUser | null) => { current = u; };
+export const homeOf = (u: SessionUser) =>
+  u.role === 'admin' ? '/admin/audit' : window.matchMedia('(pointer: coarse) and (max-width: 820px)').matches ? '/m' : '/me';
+export async function signOut() {
+  await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+  window.location.href = '/';
+}
 
 export interface Recent { purposes: { accountCode: string; subCode: string }[]; projects: string[]; attendees: Attendee[] }
 export const getRecent = (): Recent => read<Recent>('recent', { purposes: [], projects: [], attendees: [] });
