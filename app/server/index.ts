@@ -57,7 +57,7 @@ const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 // 달력에 있는 날짜·시각인지까지 본다 (2026-02-31, 25:70 거절)
 const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
-const isTime = (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+const isTime = (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v);
 const etag = (v: unknown) => `"${sha(Buffer.from(JSON.stringify(v))).slice(0, 16)}"`;
 // 전표 거래의 검증 대상 값. 전표를 다시 올려 값이 바뀌면 기존 검증 완료는 무효
 const txnSig = (t: any) => [t.date, t.total, t.supply, t.vat, t.bizNo].join('|');

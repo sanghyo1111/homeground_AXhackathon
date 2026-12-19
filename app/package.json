@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "api": "node --env-file-if-exists=.env --watch server/index.ts",
     "test": "vitest run",
+    "deploy": "npm run build && tar czf - --exclude=node_modules --exclude=server/data --exclude=.env --exclude=__pycache__ --exclude=test-receipts . | ssh oracle-second-brain \"cd ~/enscape-receipt && tar xzf - && sudo -n systemctl restart enscape-receipt\"",
     "dev:all": "concurrently -k -n api,web \"npm run api\" \"vite --host\""
   },
   "dependencies": {
