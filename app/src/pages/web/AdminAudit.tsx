@@ -49,8 +49,11 @@ export default function AdminAudit() {
     fetch('/api/audit/session').then((r) => r.json()).then(({ session, reviews: rv, scans: cached }) => {
       setReviews(rv ?? {});
       if (!session) return;
-      setLedger(session.ledger); setLedgerName(session.ledgerName); setFiles(session.files); setScans(cached ?? {}); setFixes(session.receiptFixes ?? {});
-      const rest = session.files.flatMap((f: SourceFile) => f.units).filter((u: Unit) => !cached?.[u.id]);
+      // 저장된 전표와 짝이 없는 예전 원본 파일은 띄우지 않고 저장본에서도 뺀다
+      const kept = (session.files as SourceFile[]).filter((x) => x.voucherNo && (session.ledger as LedgerVoucher[]).some((v) => v.voucherNo === x.voucherNo));
+      setLedger(session.ledger); setLedgerName(session.ledgerName); setFiles(kept); setScans(cached ?? {}); setFixes(session.receiptFixes ?? {});
+      if (kept.length !== session.files.length) saveSession(session.ledger, session.ledgerName, kept);
+      const rest = kept.flatMap((f: SourceFile) => f.units).filter((u: Unit) => !cached?.[u.id]);
       if (rest.length) scanUnits(rest).finally(() => setBusy(''));
     }).catch(() => toast('저장된 검증 자료를 불러오지 못했습니다', 'danger'));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
