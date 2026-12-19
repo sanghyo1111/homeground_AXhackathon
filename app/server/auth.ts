@@ -63,16 +63,16 @@ export function sessionOf(req: IncomingMessage): User | null {
 const fails = new Map<string, { n: number; since: number; lockedUntil: number }>();
 const ipOf = (req: IncomingMessage) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
 
-/** 사번·비밀번호 확인. 성공하면 쿠키를 심는다. 10분 안에 8번 틀리면 10분 잠금 */
+/** 이름·비밀번호 확인. 성공하면 쿠키를 심는다. 10분 안에 8번 틀리면 10분 잠금 */
 export function login(req: IncomingMessage, res: ServerResponse, id: unknown, password: unknown): { status: number; user?: User; error?: string } {
   const ip = ipOf(req);
   const now = Date.now();
   const f = fails.get(ip);
   if (f && f.lockedUntil > now) return { status: 429, error: '시도가 너무 많습니다. 10분 뒤 다시 시도해 주세요.' };
-  // 사번 또는 이름(ERP 조직도에는 사번이 없어 이름으로 로그인. 조직도 이름은 중복 없음)
-  const key = typeof id === 'string' ? id.trim() : '';
-  const byName = key ? directory().filter((x) => x.name === key) : [];
-  const user = key ? userOf(key.toUpperCase()) ?? (byName.length === 1 ? userOf(byName[0].id) : null) : null;
+  // 이름으로만 로그인(ERP 조직도에 사번이 없어서). 같은 이름이 둘 이상이면 로그인하지 않는다
+  const key = typeof id === 'string' ? id.replace(/\s/g, '') : '';
+  const byName = key ? directory().filter((x) => x.name.replace(/\s/g, '') === key) : [];
+  const user = byName.length === 1 ? userOf(byName[0].id) : null;
   // 관리자 비밀번호가 없거나 공용 비밀번호와 같으면 관리자 로그인 자체를 막는다
   if (user?.role === 'admin' && (!ADMIN_PASSWORD || ADMIN_PASSWORD === PASSWORD)) return { status: 503, error: '재무팀 로그인 설정이 되어 있지 않습니다. 관리자에게 문의해 주세요' };
   const want = user?.role === 'admin' ? ADMIN_PASSWORD : PASSWORD;
@@ -81,7 +81,7 @@ export function login(req: IncomingMessage, res: ServerResponse, id: unknown, pa
     const fresh = !f || now - f.since > LOCK_MS;
     const n = (fresh ? 0 : f!.n) + 1;
     fails.set(ip, { n, since: fresh ? now : f!.since, lockedUntil: n >= MAX_FAILS ? now + LOCK_MS : 0 });
-    return { status: 401, error: '이름(사번) 또는 비밀번호가 맞지 않습니다' };
+    return { status: 401, error: '이름 또는 비밀번호가 맞지 않습니다' };
   }
   fails.delete(ip);
   res.setHeader('set-cookie', cookie(req, issue(user.id, user.role), TTL_MS / 1000));

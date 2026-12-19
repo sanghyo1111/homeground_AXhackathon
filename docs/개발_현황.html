@@ -20,7 +20,7 @@ ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
 <h1>영수증 관리 AI 솔루션 개발 현황</h1>
 <p class="sub">인스케이프 AX 해커톤 세션 1 · 2026.12.19 15시 기준 · 저장소 main 브랜치(PR #4~#14 병합)</p>
 
-<div class="box"><b>접속</b> https://enscape-receipt.tail55926a.ts.net (휴대폰은 자동으로 <code>/m</code> 모바일 화면) · <b>로그인</b> 이름 또는 사번 + 비밀번호 (사원: <code>APP_PASSWORD</code>, 재무회계팀: <code>ADMIN_PASSWORD</code> — 값은 <code>app/.env</code>와 서버 <code>.env</code>에만 있음)<br>
+<div class="box"><b>접속</b> https://enscape-receipt.tail55926a.ts.net (휴대폰은 자동으로 <code>/m</code> 모바일 화면) · <b>로그인</b> 이름 + 비밀번호 (사원: <code>APP_PASSWORD</code>, 재무회계팀: <code>ADMIN_PASSWORD</code> — 값은 <code>app/.env</code>와 서버 <code>.env</code>에만 있음)<br>
 <b>구성</b> React 19 + Vite(화면) · Node HTTP 서버(<code>app/server</code>) · JSON 파일 저장(<code>server/data</code>) · AI: Claude Opus 5.5(기본) / 사내 qwen3.5:27b(<code>LOCAL_LLM</code> 설정 시)</div>
 
 <h2>1. 주최측 필수 기능 대응표</h2>
@@ -58,8 +58,8 @@ ul { margin: 3px 0 6px; padding-left: 18px; } li { margin: 1px 0; }
 <table><tr><th style="width:22%">항목</th><th>현재 방식</th></tr>
 <tr><td>ERP 조직도 API</td><td><code>GET /org-chart</code> → 부서 38개, 133명. <b>필드가 이름(EmpName)뿐이고 사번이 없음.</b> 이름 중복 0건</td></tr>
 <tr><td>조직도 사원의 내부 ID</td><td>사번 대신 이름의 해시로 고정 ID 생성: <code>P</code> + 영숫자 7자리(<code>server/erp.ts</code> idOf). 쿠키·영수증 소유자 키로만 쓰고 화면에는 안 보임</td></tr>
-<tr><td>앱 계정(사번 보유)</td><td>주최측 전표의 기표자 6명은 전표의 <b>6자리 숫자 사번</b>으로 앱 계정(<code>server/data/employees.json</code>). 조직도와 이름이 같으면 이 계정이 우선 → 사번으로도 로그인, '내 전표 검증 결과'와 연결</td></tr>
-<tr><td>로그인</td><td>이름 또는 사번 + 비밀번호(<code>server/auth.ts</code>). 10분에 8회 실패 시 잠금. 세션 쿠키에 ID·역할·만료를 HMAC 서명, 12시간</td></tr>
+<tr><td>앱 계정(사번 보유)</td><td>주최측 전표의 기표자 6명은 전표의 <b>6자리 숫자 사번</b>으로 앱 계정(<code>server/data/employees.json</code>). 조직도와 이름이 같으면 이 계정이 우선 → '내 전표 검증 결과'와 연결 (로그인은 이름으로)</td></tr>
+<tr><td>로그인</td><td><b>이름만</b> + 비밀번호(<code>server/auth.ts</code>). 같은 이름이 둘 이상이면 로그인 거부. 10분에 8회 실패 시 잠금. 세션 쿠키에 ID·역할·만료를 HMAC 서명, 12시간</td></tr>
 <tr><td>관리자</td><td>부서가 '재무회계팀'(조직도 3명) 또는 '재무팀'. 관리자는 별도 비밀번호만 허용, 미설정이면 관리자 로그인 차단. 역할이 바뀌면 기존 세션 무효</td></tr>
 <tr><td>조직도 보관</td><td>실명이 있어 파일로 저장하지 않고 서버 메모리에만, 10분마다 갱신</td></tr>
 </table>
