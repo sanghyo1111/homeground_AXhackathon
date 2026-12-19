@@ -284,7 +284,9 @@ const routes: [string, RegExp, Handler][] = [
   ['PATCH', /^\/api\/receipts\/([\w-]+)$/, async (req, res, _u, [id]) => {
     const me = sessionOf(req)!;
     const raw = await readJson(req);
-    await ensureProject(raw.projectCode); // 외부 호출은 목록을 읽기 전에(그사이 다른 저장을 덮지 않게)
+    const pre = receipts.read().find((r: any) => r.id === id);
+    if (!pre || (me.role !== 'admin' && pre.employeeId !== me.id)) return send(res, 404, { error: '영수증을 찾을 수 없습니다' });
+    await ensureProject(raw.projectCode); // 외부 호출은 소유권 확인 뒤, 최종 목록을 읽기 전에
     const all = receipts.read();
     const idx = all.findIndex((r: any) => r.id === id);
     // 사원은 본인 영수증만: 남의 것은 있는지도 알려 주지 않는다

@@ -182,3 +182,4 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .dialog { width: min(420px, calc(100vw - 32px)); background: var(--surface-soft, #fff); border-radius: 16px; padding: 22px 20px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px rgba(11,31,77,.25); }
 .dialog p { margin: 0; overflow-wrap: anywhere; }
 .row.end { justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.cands { margin: 2px 0 6px; align-items: center; } .cands .chip { font-variant-numeric: tabular-nums; }

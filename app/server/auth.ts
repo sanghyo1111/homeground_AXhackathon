@@ -27,19 +27,20 @@ const userOf = (id: string): User | null => {
 const sign = (v: string) => createHmac('sha256', SECRET).update(v).digest('base64url');
 const hash = (s: string) => scryptSync(s, 'enscape-receipt', 32);
 
-function issue(id: string): string {
-  const body = `${id}.${Date.now() + TTL_MS}`;
+// 세션에 로그인 당시 역할도 서명: 그 뒤 재무팀으로 바뀌어도 관리자 비밀번호로 다시 로그인해야 관리자가 된다
+function issue(id: string, role: string): string {
+  const body = `${id}.${role}.${Date.now() + TTL_MS}`;
   return `${body}.${sign(body)}`;
 }
 
 function verify(token: string | undefined): string | null {
   const parts = token?.split('.') ?? [];
-  if (parts.length !== 3) return null;
-  const [id, exp, mac] = parts;
+  if (parts.length !== 4) return null;
+  const [id, role, exp, mac] = parts;
   if (Number(exp) < Date.now()) return null;
-  const want = Buffer.from(sign(`${id}.${exp}`));
+  const want = Buffer.from(sign(`${id}.${role}.${exp}`));
   const got = Buffer.from(mac);
-  return want.length === got.length && timingSafeEqual(want, got) ? id : null;
+  return want.length === got.length && timingSafeEqual(want, got) ? `${id}.${role}` : null;
 }
 
 const cookieOf = (req: IncomingMessage) =>
@@ -51,8 +52,11 @@ const cookie = (req: IncomingMessage, value: string, maxAge: number) =>
 
 /** 로그인한 사용자. 없으면 null */
 export function sessionOf(req: IncomingMessage): User | null {
-  const id = verify(cookieOf(req));
-  return id ? userOf(id) : null;
+  const v = verify(cookieOf(req));
+  if (!v) return null;
+  const [id, role] = v.split('.');
+  const u = userOf(id);
+  return u && u.role === role ? u : null;
 }
 
 // ponytail: 메모리 기반 IP별 실패 횟수. 서버 여러 대로 늘리면 공용 저장소로 옮길 것
@@ -69,7 +73,9 @@ export function login(req: IncomingMessage, res: ServerResponse, id: unknown, pa
   const key = typeof id === 'string' ? id.trim() : '';
   const byName = key ? directory().filter((x) => x.name === key) : [];
   const user = key ? userOf(key.toUpperCase()) ?? (byName.length === 1 ? userOf(byName[0].id) : null) : null;
-  const want = user?.role === 'admin' && ADMIN_PASSWORD ? ADMIN_PASSWORD : PASSWORD;
+  // 관리자 비밀번호가 없거나 공용 비밀번호와 같으면 관리자 로그인 자체를 막는다
+  if (user?.role === 'admin' && (!ADMIN_PASSWORD || ADMIN_PASSWORD === PASSWORD)) return { status: 503, error: '재무팀 로그인 설정이 되어 있지 않습니다. 관리자에게 문의해 주세요' };
+  const want = user?.role === 'admin' ? ADMIN_PASSWORD : PASSWORD;
   const pwOk = !!want && typeof password === 'string' && timingSafeEqual(hash(password), hash(want));
   if (!user || !pwOk) {
     const fresh = !f || now - f.since > LOCK_MS;
@@ -78,7 +84,7 @@ export function login(req: IncomingMessage, res: ServerResponse, id: unknown, pa
     return { status: 401, error: '이름(사번) 또는 비밀번호가 맞지 않습니다' };
   }
   fails.delete(ip);
-  res.setHeader('set-cookie', cookie(req, issue(user.id), TTL_MS / 1000));
+  res.setHeader('set-cookie', cookie(req, issue(user.id, user.role), TTL_MS / 1000));
   return { status: 200, user };
 }
 
