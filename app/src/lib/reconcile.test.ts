@@ -1,5 +1,6 @@
+import { buildClosingReport } from './closing';
 import { expect, test } from 'vitest';
-import { analyze, findVoucher } from './reconcile';
+import { analyze, findVoucher, voucherSig } from './reconcile';
 import { extractRegion } from './region';
 import { deriveTax, expenseOf, sumGap, vatGap } from './money';
 import type { Receipt, Voucher } from './types';
@@ -7,7 +8,7 @@ import type { Receipt, Voucher } from './types';
 const base: Receipt = {
   id: 'R1', createdAt: '', employeeId: 'E1', employeeName: '', dept: '', imageFile: '', imageHash: 'h1',
   isOverseas: false, currency: 'KRW', receiptType: '신용카드매출전표', merchantName: '(주)한우마을 판교점', merchantNameKo: null,
-  businessNumber: '2208162517', transactionDate: '2026-12-15', transactionTime: null, approvalNumber: '30018542', cardLast4: null,
+  businessNumber: '2208162517', transactionDate: '2026-12-15', transactionTime: null, approvalNumber: '30018542',
   totalAmount: 132000, taxableSupplyAmount: 120000, exemptAmount: 0, vatAmount: 12000, foreignTax: null, address: '경기도 성남시 분당구 판교역로 1',
   items: [], expenseAmount: 120000, region: '성남시', attendees: [], accountCode: '', subCode: '', projectCode: '', ai: null, editedFields: [],
   review: { status: 'pending' },
@@ -81,4 +82,33 @@ test('역산 음수면 자동 채움 안 함, 해외 매칭은 확인 필요', (
   expect(deriveTax({ ...base, totalAmount: 10000, exemptAmount: 0, taxableSupplyAmount: 11000, vatAmount: null })).toBeNull();
   const o = { ...base, isOverseas: true, currency: 'USD', totalAmount: 100, vatAmount: null, taxableSupplyAmount: null };
   expect(analyze(o, [{ ...v, totalAmount: 140000 }], [o]).status).toBe('review');
+});
+
+
+test('closing report includes both directions and only counts verified clean vouchers', () => {
+  const missing = { ...v, voucherNo: 'V2', approvalNumber: '999' };
+  const confirmed: Receipt = { ...base, review: { status: 'confirmed', voucherSig: voucherSig(v) } };
+  const orphan: Receipt = { ...base, id: 'R2', imageHash: 'h2', approvalNumber: '888' };
+  const receipts = [confirmed, orphan];
+  const vouchers = [v, missing];
+  const report = buildClosingReport(vouchers, receipts.map((r) => ({ r, a: analyze(r, vouchers, receipts) })));
+  expect(report.counts).toEqual({ ready: 1, pending: 0, missing: 1, exception: 0 });
+  expect(report.reviewAmount).toBe(missing.totalAmount);
+  expect(report.unlinked.map(({ r }) => r.id)).toEqual(['R2']);
+});
+
+test('closing report flags multiple receipts for one voucher without double counting amount', () => {
+  const receipts = [base, { ...base, id: 'R2', imageHash: 'h2' }];
+  const report = buildClosingReport([v], receipts.map((r) => ({ r, a: analyze(r, [v], receipts) })));
+  expect(report.counts.exception).toBe(1);
+  expect(report.reviewAmount).toBe(v.totalAmount);
+  expect(report.entries[0].rows).toHaveLength(2);
+});
+
+test('closing report preserves ambiguous vouchers as exceptions instead of missing', () => {
+  const r = { ...base, businessNumber: null };
+  const vouchers = [v, { ...v, voucherNo: 'V2' }];
+  const report = buildClosingReport(vouchers, [{ r, a: analyze(r, vouchers, [r]) }]);
+  expect(report.counts).toEqual({ ready: 0, pending: 0, missing: 0, exception: 2 });
+  expect(report.unlinked).toHaveLength(0);
 });
