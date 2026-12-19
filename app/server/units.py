@@ -22,7 +22,10 @@ def save(img, out_dir, uid):
 
 
 def pdf_units(path, out_dir, prefix):
-    import fitz  # pymupdf
+    try:
+        import pymupdf as fitz  # 새 이름. 옛 'fitz' 는 stdout 에 경고를 찍어 JSON 출력을 깨뜨림
+    except ImportError:
+        import fitz
     doc = fitz.open(path)
     units = []
     for i, page in enumerate(doc):
