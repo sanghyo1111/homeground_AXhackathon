@@ -1,0 +1,290 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, imageUrl } from '../../lib/api';
+import { formatBizNo, isValidBizNo, normalizeBizNo } from '../../lib/bizno';
+import { finishFlow, takeFile } from '../../lib/flow';
+import { toCompressedDataUrl } from '../../lib/image';
+import { deriveTax, expenseOf, sumGap, won } from '../../lib/money';
+import { extractRegion } from '../../lib/region';
+import { getRecent, getUser, rememberRecent } from '../../lib/session';
+import type { Account, Attendee, Extracted, Project, ReceiptFields } from '../../lib/types';
+import { AmountInput } from '../../components/AmountInput';
+import { AttendeeSheet, attendeeKey } from '../../components/AttendeeSheet';
+import { Icon } from '../../components/Icon';
+import { toast } from '../../components/Toast';
+
+const EMPTY: ReceiptFields = {
+  isOverseas: false, currency: 'KRW', receiptType: '신용카드매출전표', merchantName: null, merchantNameKo: null, businessNumber: null,
+  transactionDate: null, transactionTime: null, approvalNumber: null, cardLast4: null, totalAmount: null, taxableSupplyAmount: null,
+  exemptAmount: 0, vatAmount: null, foreignTax: null, address: null, items: [],
+};
+type Key = keyof ReceiptFields;
+
+export default function Register() {
+  const nav = useNavigate();
+  const user = getUser();
+  const recent = useMemo(getRecent, []);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [phase, setPhase] = useState<'reading' | 'ready' | 'failed'>('reading');
+  const [failMsg, setFailMsg] = useState('');
+  const [img, setImg] = useState<{ imageFile: string; imageHash: string; duplicateOf: string | null } | null>(null);
+  const [ai, setAi] = useState<Extracted | null>(null);
+  const [f, setF] = useState<ReceiptFields>(EMPTY);
+  const [derived, setDerived] = useState<Key[]>([]);
+  const [confirmed, setConfirmed] = useState(false);
+  const [attendees, setAttendees] = useState<Attendee[]>([{ type: 'employee', id: user.id, name: user.name, dept: user.dept, self: true }]);
+  const [sheet, setSheet] = useState(false);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [purpose, setPurpose] = useState({ accountCode: '', subCode: '' });
+  const [project, setProject] = useState('');
+  const [zoom, setZoom] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.accounts().then(setAccounts).catch(() => toast('계정과목을 불러오지 못했습니다', 'danger'));
+    api.projects().then(setProjects).catch(() => toast('프로젝트를 불러오지 못했습니다', 'danger'));
+    const file = takeFile();
+    if (!file) { nav('/m', { replace: true }); return; }
+    (async () => {
+      try {
+        const dataUrl = await toCompressedDataUrl(file);
+        setPreview(dataUrl);
+        const res = await api.extract(dataUrl);
+        setImg(res);
+        setAi(res.fields);
+        const base = { ...EMPTY, ...res.fields, exemptAmount: res.fields.exemptAmount ?? (res.fields.isOverseas ? null : 0) };
+        const d = deriveTax(base);
+        setDerived(d ? (['taxableSupplyAmount', 'vatAmount'] as Key[]).filter((k) => base[k] == null) : []);
+        setF(d ? { ...base, ...d } : base);
+        if (res.fields.suggestedAccountCode && res.fields.suggestedSubCode) setPurpose({ accountCode: res.fields.suggestedAccountCode, subCode: res.fields.suggestedSubCode });
+        setPhase('ready');
+      } catch (e) {
+        setFailMsg((e as Error).message);
+        setPhase('failed');
+      }
+    })();
+  }, [nav]);
+
+  const set = <K extends Key>(k: K, v: ReceiptFields[K]) => {
+    setF((p) => ({ ...p, [k]: v }));
+    setDerived((d) => d.filter((x) => x !== k));
+    setConfirmed(false);
+  };
+
+  const gap = f.isOverseas ? 0 : sumGap(f);
+  const bizBad = !f.isOverseas && !!f.businessNumber && !isValidBizNo(f.businessNumber);
+  const expense = expenseOf(f);
+  const unsure = new Set(ai?.uncertainFields ?? []);
+  const blockers = [
+    !img && '영수증 사진 업로드가 끝나지 않았습니다',
+    !f.merchantName && '거래처를 입력해 주세요',
+    !f.transactionDate && '결제일자를 입력해 주세요',
+    f.totalAmount == null && '결제금액을 입력해 주세요',
+    !f.isOverseas && (f.taxableSupplyAmount == null || f.vatAmount == null) && '과세 공급가액과 부가세를 입력해 주세요 (없으면 0)',
+    gap != null && gap !== 0 && `금액 합계가 ${won(Math.abs(gap), true)} 맞지 않습니다`,
+    !purpose.subCode && '사용목적을 선택해 주세요',
+    !project && '프로젝트를 선택해 주세요',
+    !confirmed && '영수증 원본과 입력 내용을 확인해 주세요',
+  ].filter(Boolean) as string[];
+
+  const tag = (k: Key) => (derived.includes(k) ? <span className="badge badge-neutral">계산값</span>
+    : unsure.has(k) ? <span className="badge badge-warning">확인 필요</span> : null);
+
+  const submit = async () => {
+    if (blockers.length || !img) return;
+    setSaving(true);
+    try {
+      const edited = ai ? (Object.keys(f) as Key[]).filter((k) => k !== 'items' && ai[k] != null && JSON.stringify(ai[k]) !== JSON.stringify(f[k])) : [];
+      const stat = { elapsedMs: undefined as number | undefined, tapCount: undefined as number | undefined };
+      const saved = await api.createReceipt({
+        ...f, businessNumber: f.businessNumber ? normalizeBizNo(f.businessNumber) : null,
+        employeeId: user.id, employeeName: user.name, dept: user.dept, imageFile: img.imageFile, imageHash: img.imageHash,
+        expenseAmount: expense, region: f.isOverseas ? null : extractRegion(f.address), attendees,
+        accountCode: purpose.accountCode, subCode: purpose.subCode, projectCode: project, ai, editedFields: edited,
+      });
+      Object.assign(stat, finishFlow());
+      if (stat.elapsedMs) api.patchReceipt(saved.id, stat).catch(() => {});
+      try { rememberRecent(purpose, project, attendees); } catch { /* 최근값 저장 실패는 제출과 무관 */ }
+      toast(stat.elapsedMs ? `영수증을 제출했습니다 · ${Math.round(stat.elapsedMs / 1000)}초 · 탭 ${stat.tapCount}회` : '영수증을 제출했습니다');
+      nav('/m');
+    } catch (e) {
+      toast((e as Error).message, 'danger');
+      setSaving(false);
+    }
+  };
+
+  const acc = accounts.find((a) => a.code === purpose.accountCode);
+  const subName = (code: string, sub: string) => {
+    const a = accounts.find((x) => x.code === code);
+    return a ? `${a.name} / ${a.subs.find((s) => s.code === sub)?.name ?? ''}` : '';
+  };
+  const internal = attendees.filter((a) => a.type === 'employee').length;
+
+  return (
+    <div className="m">
+      <header className="m-top">
+        <button className="icon-btn" onClick={() => nav('/m')} aria-label="뒤로"><Icon name="back" /></button>
+        <h1 className="m-title">영수증 확인</h1>
+        <button className="link" onClick={() => nav('/m')}>다시 촬영</button>
+      </header>
+
+      <section className="panel">
+        <div className="m-head">
+          {preview ? <img className="thumb" src={img ? imageUrl(img.imageFile) : preview} alt="영수증 원본" width={120} height={100} onClick={() => setZoom(true)} />
+            : <div className="thumb skeleton" style={{ width: 120, height: 100 }} />}
+          <div className="grow">
+            {phase === 'reading' && <p className="muted">영수증 내용을 읽고 있습니다.</p>}
+            {phase === 'failed' && <p className="field-error">{failMsg}</p>}
+            {phase !== 'reading' && <>
+              <div className="m-merchant">{f.merchantNameKo ?? f.merchantName ?? '거래처 미확인'}</div>
+              <div className="metric">{won(f.totalAmount)}<span className="unit">{f.isOverseas ? ` ${f.currency}` : '원'}</span></div>
+            </>}
+          </div>
+        </div>
+        {img?.duplicateOf && <p className="notice warning">같은 사진으로 등록된 영수증이 있습니다.</p>}
+        <div className="tabs" role="tablist">
+          <button className={!f.isOverseas ? 'on' : ''} onClick={() => setF((p) => ({ ...p, isOverseas: false, currency: 'KRW' }))}>국내</button>
+          <button className={f.isOverseas ? 'on' : ''} onClick={() => setF((p) => ({ ...p, isOverseas: true, vatAmount: null, taxableSupplyAmount: null, exemptAmount: null, currency: p.currency === 'KRW' ? 'USD' : p.currency }))}>해외</button>
+        </div>
+
+        <div className={`form ${phase === 'reading' ? 'loading' : ''}`}>
+          <Field label="거래처" tag={tag('merchantName')}>
+            <input className="input" value={f.merchantName ?? ''} onChange={(e) => set('merchantName', e.target.value || null)} />
+          </Field>
+          {f.isOverseas && (
+            <Field label="거래처(번역)">
+              <input className="input" value={f.merchantNameKo ?? ''} onChange={(e) => set('merchantNameKo', e.target.value || null)} />
+            </Field>
+          )}
+          <Field label="결제일자" tag={tag('transactionDate')}>
+            <input className="input" type="date" value={f.transactionDate ?? ''} onChange={(e) => set('transactionDate', e.target.value || null)} />
+          </Field>
+          {!f.isOverseas && (
+            <Field label="사업자등록번호" tag={tag('businessNumber')} error={bizBad ? '검증번호가 맞지 않습니다. 원본과 대조해 주세요.' : undefined}>
+              <input className={`input num ${bizBad ? 'error' : ''}`} inputMode="numeric" value={f.businessNumber ? formatBizNo(f.businessNumber) : ''} onChange={(e) => set('businessNumber', normalizeBizNo(e.target.value).slice(0, 10) || null)} />
+            </Field>
+          )}
+          <Field label="승인번호" tag={tag('approvalNumber')}>
+            <input className="input num" inputMode="numeric" value={f.approvalNumber ?? ''} onChange={(e) => set('approvalNumber', e.target.value.trim() || null)} />
+          </Field>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>금액</h2>
+        {f.isOverseas ? (
+          <div className="form">
+            <Field label="통화">
+              <input className="input" value={f.currency} onChange={(e) => set('currency', e.target.value.toUpperCase().slice(0, 3))} />
+            </Field>
+            <Field label="결제금액" tag={tag('totalAmount')}><AmountInput value={f.totalAmount} onChange={(v) => set('totalAmount', v)} decimal /></Field>
+            {f.items.some((i) => i.nameKo) && (
+              <ul className="items">{f.items.map((i, n) => <li key={n}><span>{i.nameKo ?? i.name}</span><span className="muted small">{i.name}</span><span className="num">{won(i.amount)}</span></li>)}</ul>
+            )}
+            <div className="expense"><span>비용처리금액</span><strong className="num">{won(expense)} {f.currency}</strong></div>
+            <p className="muted small">해외 영수증은 부가세 없이 전액 비용처리합니다.</p>
+          </div>
+        ) : (
+          <div className="form">
+            <Field label="과세 공급가액" tag={tag('taxableSupplyAmount')}><AmountInput value={f.taxableSupplyAmount} onChange={(v) => set('taxableSupplyAmount', v)} invalid={!!gap} /></Field>
+            <Field label="면세금액" tag={tag('exemptAmount')}><AmountInput value={f.exemptAmount} onChange={(v) => set('exemptAmount', v)} invalid={!!gap} /></Field>
+            <Field label="부가세" tag={tag('vatAmount')}><AmountInput value={f.vatAmount} onChange={(v) => set('vatAmount', v)} invalid={!!gap} /></Field>
+            <Field label="결제금액" tag={tag('totalAmount')}><AmountInput value={f.totalAmount} onChange={(v) => set('totalAmount', v)} invalid={!!gap} /></Field>
+            {!!gap && (
+              <p className="field-error" role="alert">
+                금액 합계가 {won(Math.abs(gap), true)} 맞지 않습니다. 공급가액·면세·부가세의 합은 {won((f.taxableSupplyAmount ?? 0) + (f.exemptAmount ?? 0) + (f.vatAmount ?? 0), true)}입니다.
+              </p>
+            )}
+            <div className="expense"><span>비용처리금액</span><strong className="num">{won(expense, true)}</strong></div>
+            <p className="muted small">결제금액 {won(f.totalAmount, true)} − 부가세 {won(f.vatAmount ?? 0, true)}</p>
+          </div>
+        )}
+        <label className="confirm">
+          <input type="checkbox" checked={confirmed} disabled={phase === 'reading'} onChange={(e) => setConfirmed(e.target.checked)} />
+          영수증 원본과 입력 내용을 확인했습니다.
+        </label>
+      </section>
+
+      <section className="panel">
+        <div className="row between">
+          <h2>동반인원</h2>
+          <button className="btn btn-secondary" onClick={() => setSheet(true)}><Icon name="plus" size={16} />추가</button>
+        </div>
+        <p className="strong">총 {attendees.length}명 <span className="muted">사내 {internal}명 · 외부 {attendees.length - internal}명</span></p>
+        <div className="chips">
+          {attendees.map((a) => (
+            <span key={attendeeKey(a)} className="chip on">
+              {a.name}{a.type === 'employee' && a.self ? '(본인)' : a.type === 'external' ? `(${a.org})` : ''}
+              {!(a.type === 'employee' && a.self) && <button aria-label="빼기" onClick={() => setAttendees((p) => p.filter((x) => attendeeKey(x) !== attendeeKey(a)))}><Icon name="close" size={14} /></button>}
+            </span>
+          ))}
+        </div>
+        {recent.attendees.some((r) => !attendees.some((a) => attendeeKey(a) === attendeeKey(r))) && <>
+          <p className="muted small">최근 함께한 인원</p>
+          <div className="chips">
+            {recent.attendees.filter((r) => !attendees.some((a) => attendeeKey(a) === attendeeKey(r))).map((r) => (
+              <button key={attendeeKey(r)} className="chip" onClick={() => setAttendees((p) => [...p, r])}><Icon name="plus" size={14} />{r.name}</button>
+            ))}
+          </div>
+        </>}
+      </section>
+
+      <section className="panel">
+        <h2>사용목적</h2>
+        {(() => {
+          const sug = ai?.suggestedSubCode ? [{ accountCode: ai.suggestedAccountCode!, subCode: ai.suggestedSubCode }] : [];
+          const opts = [...sug, ...recent.purposes].filter((p, i, a) => a.findIndex((x) => x.subCode === p.subCode) === i && subName(p.accountCode, p.subCode)).slice(0, 3);
+          return opts.length > 0 && (
+            <div className="chips">
+              {opts.map((p) => <button key={p.subCode} className={`chip ${purpose.subCode === p.subCode ? 'on' : ''}`} onClick={() => setPurpose(p)}>{subName(p.accountCode, p.subCode)}</button>)}
+            </div>
+          );
+        })()}
+        <div className="two">
+          <select className="input" value={purpose.accountCode} onChange={(e) => setPurpose({ accountCode: e.target.value, subCode: '' })} aria-label="계정과목">
+            <option value="">계정과목</option>
+            {accounts.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}
+          </select>
+          <select className="input" value={purpose.subCode} onChange={(e) => setPurpose((p) => ({ ...p, subCode: e.target.value }))} aria-label="세부계정" disabled={!acc}>
+            <option value="">세부계정</option>
+            {acc?.subs.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
+          </select>
+        </div>
+
+        <h2 className="mt">프로젝트</h2>
+        {recent.projects.length > 0 && (
+          <div className="chips">
+            {recent.projects.map((c) => <button key={c} className={`chip ${project === c ? 'on' : ''}`} onClick={() => setProject(c)}>{projects.find((p) => p.code === c)?.name ?? c}</button>)}
+          </div>
+        )}
+        <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="프로젝트">
+          <option value="">프로젝트 선택</option>
+          {projects.map((p) => <option key={p.code} value={p.code}>{p.code} {p.name}</option>)}
+        </select>
+      </section>
+
+      <div className="m-bottom sticky">
+        {blockers.length > 0 && phase !== 'reading' && <p className="muted small center">{blockers[0]}</p>}
+        <button className="btn btn-primary full" disabled={!!blockers.length || saving} onClick={submit}>{saving ? '제출하는 중' : '제출하기'}</button>
+      </div>
+
+      {sheet && <AttendeeSheet value={attendees} onClose={(next) => { setAttendees(next); setSheet(false); }} />}
+      {zoom && preview && (
+        <div className="backdrop" onClick={() => setZoom(false)}>
+          <img src={img ? imageUrl(img.imageFile) : preview} alt="영수증 원본" className="zoomed" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Field({ label, tag, error, children }: { label: string; tag?: React.ReactNode; error?: string; children: React.ReactNode }) {
+  return (
+    <div className="field">
+      <div className="field-label"><span>{label}</span>{tag}</div>
+      {children}
+      {error && <p className="field-error">{error}</p>}
+    </div>
+  );
+}

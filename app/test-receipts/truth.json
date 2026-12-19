@@ -1,0 +1,49 @@
+{
+ "emart": {
+  "businessNumber": "2208162517",
+  "transactionDate": "2026-12-17",
+  "approvalNumber": "00982311",
+  "totalAmount": 65000,
+  "taxableSupplyAmount": 50000,
+  "exemptAmount": 10000,
+  "vatAmount": 5000,
+  "isOverseas": false
+ },
+ "hanwoo": {
+  "businessNumber": "2208162517",
+  "transactionDate": "2026-12-15",
+  "approvalNumber": "30018542",
+  "totalAmount": 132000,
+  "taxableSupplyAmount": 120000,
+  "exemptAmount": 0,
+  "vatAmount": 12000,
+  "isOverseas": false
+ },
+ "officedepot": {
+  "businessNumber": "1248100998",
+  "transactionDate": "2026-12-16",
+  "approvalNumber": "71200394",
+  "totalAmount": 58000,
+  "taxableSupplyAmount": null,
+  "exemptAmount": 0,
+  "vatAmount": null,
+  "isOverseas": false
+ },
+ "usa": {
+  "transactionDate": "2026-12-10",
+  "totalAmount": 27.17,
+  "isOverseas": true,
+  "currency": "USD",
+  "approvalNumber": "0A12F9"
+ },
+ "blurcard": {
+  "businessNumber": "2111234560",
+  "transactionDate": "2026-12-18",
+  "approvalNumber": "00451207",
+  "totalAmount": 20000,
+  "taxableSupplyAmount": 18182,
+  "exemptAmount": 0,
+  "vatAmount": 1818,
+  "isOverseas": false
+ }
+}

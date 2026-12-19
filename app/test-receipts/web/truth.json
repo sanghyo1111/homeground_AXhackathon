@@ -1,0 +1,41 @@
+{
+ "cord1": {
+  "isOverseas": true,
+  "totalAmount": 60000.0,
+  "currency": "IDR"
+ },
+ "cord2": {
+  "isOverseas": true,
+  "totalAmount": 91000.0,
+  "currency": "IDR"
+ },
+ "cord3": {
+  "isOverseas": true,
+  "totalAmount": 28000.0,
+  "currency": "IDR"
+ },
+ "cord4": {
+  "isOverseas": true,
+  "totalAmount": 11000.0,
+  "currency": "IDR"
+ },
+ "cord5": {
+  "isOverseas": true,
+  "totalAmount": 174600.0,
+  "currency": "IDR"
+ },
+ "cord6": {
+  "isOverseas": true,
+  "totalAmount": 31000.0,
+  "currency": "IDR"
+ },
+ "kr1": {
+  "businessNumber": "1011037828",
+  "transactionDate": "2013-07-13",
+  "totalAmount": 11400,
+  "taxableSupplyAmount": 10364,
+  "exemptAmount": 0,
+  "vatAmount": 1036,
+  "isOverseas": false
+ }
+}
